@@ -22,7 +22,7 @@ confidence-threshold = 0.8
 multiple-versions = "warn"
 skip = [
     # reqwest 0.13 / rustls ecosystem brings in older core-foundation via system-configuration
-    { crate = "core-foundation@*" },
+    { crate = "core-foundation" },
 ]
 
 [sources]
