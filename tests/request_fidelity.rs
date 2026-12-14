@@ -694,7 +694,15 @@ async fn openai_model_restrictions_preserve_selected_output_limits() {
         ("o3", None, None, None, None),
         ("o3", Some(0.0), Some(1.0), Some(ReasoningEffort::XHigh), Some("xhigh")),
         ("gpt-4o-search-preview", Some(0.0), None, None, None),
-        ("gpt-4o", Some(0.0), Some(0.0), Some(ReasoningEffort::High), None),
+        // No part of an unregistered name selects a capability.
+        (
+            "gpt-5-unknown",
+            Some(0.0),
+            Some(0.0),
+            Some(ReasoningEffort::Disabled),
+            Some("none"),
+        ),
+        ("gpt-4o", Some(0.0), Some(0.0), Some(ReasoningEffort::High), Some("high")),
     ] {
         let mut server = boundary::Fixture::new_async().await;
         let bodies = Bodies::default();
@@ -862,62 +870,6 @@ async fn session_default_and_temperature_builder_preserve_absence_and_zero() {
             serde_json::from_slice(&bodies.lock().expect("bodies")[0]).expect("request");
         let case = json!({"name":"session builder", "config":{"temperature":temperature}});
         assert_controls(ProviderKind::Ollama, &body, &case, false);
-    }
-}
-
-#[derive(Clone, Default)]
-struct WarningLog(Arc<Mutex<Vec<u8>>>);
-impl std::io::Write for WarningLog {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("warning log").extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-#[tokio::test]
-async fn dropped_openai_reasoning_warns_at_http_boundary() {
-    use tracing::instrument::WithSubscriber;
-    for effort in [ReasoningEffort::High, ReasoningEffort::Disabled] {
-        let log = WarningLog::default();
-        let writer = log.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .without_time()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::WARN)
-            .with_writer(move || writer.clone())
-            .finish();
-        async {
-            let mut server = boundary::Fixture::new_async().await;
-            let bodies = Bodies::default();
-            let request = stub(
-                &mut server,
-                ProviderKind::OpenAi,
-                200,
-                ProviderKind::OpenAi.response("complete"),
-                &bodies,
-            )
-            .await;
-            let cfg = CompletionConfig {
-                reasoning_effort: Some(effort),
-                ..Default::default()
-            };
-            ProviderKind::OpenAi
-                .gateway(&server.url())
-                .complete("gpt-4o", &[LlmMessage::user("question")], None, &cfg)
-                .await
-                .expect("dropped reasoning");
-            request.assert_async().await;
-            let body: Value =
-                serde_json::from_slice(&bodies.lock().expect("bodies")[0]).expect("request");
-            assert!(body.get("reasoning_effort").is_none());
-        }
-        .with_subscriber(subscriber)
-        .await;
-        assert!(String::from_utf8(log.0.lock().expect("warning log").clone())
-            .expect("UTF-8 log")
-            .contains("reasoning_effort specified but model is not a reasoning model"));
     }
 }
 

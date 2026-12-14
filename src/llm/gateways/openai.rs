@@ -5,11 +5,11 @@
 
 use crate::error::{MojenticError, Result};
 use crate::llm::gateway::{
-    CompletionConfig, LlmGateway, ModelContextWindow, ResponseFormat, StreamChunk,
+    CompletionConfig, LlmGateway, ModelContextWindow, ReasoningEffort, ResponseFormat, StreamChunk,
 };
 use crate::llm::gateways::openai_legacy_stream::{legacy_body_stream, OpenAiLegacyParser};
 use crate::llm::gateways::openai_messages_adapter::{adapt_messages_to_openai, convert_tool_calls};
-use crate::llm::gateways::openai_model_registry::{get_model_registry, ModelType};
+use crate::llm::gateways::openai_model_registry::get_model_registry;
 use crate::llm::gateways::openai_stream_events::OpenAiEventParser;
 use crate::llm::models::{LlmGatewayResponse, LlmMessage, ResponseEvidence};
 use crate::llm::stream_events::{drive_event_stream, StreamEventError, StreamEventStream};
@@ -175,18 +175,7 @@ impl OpenAIGateway {
         }
 
         if let Some(effort) = config.reasoning_effort {
-            if capabilities.model_type != ModelType::Reasoning {
-                warn!(
-                    model,
-                    "reasoning_effort specified but model is not a reasoning model, ignoring"
-                );
-            } else if !matches!(
-                effort,
-                crate::llm::gateway::ReasoningEffort::Disabled
-                    | crate::llm::gateway::ReasoningEffort::Enabled
-            ) {
-                params.insert("reasoning_effort".to_string(), serde_json::json!(effort));
-            }
+            params.insert("reasoning_effort".to_string(), openai_effort(effort));
         }
 
         (params, capabilities.supports_tools)
@@ -202,7 +191,7 @@ impl OpenAIGateway {
         messages: &[LlmMessage],
         config: &CompletionConfig,
     ) -> Result<(Value, bool)> {
-        validate_reasoning_config(config)?;
+        validate_chat_reasoning(messages, config)?;
         let openai_messages = adapt_messages_to_openai(messages)?;
         let (adapted_params, supports_tools) = self.adapt_parameters_for_model(model, config);
 
@@ -369,7 +358,7 @@ impl LlmGateway for OpenAIGateway {
     ) -> Result<LlmGatewayResponse<Value>> {
         info!("Requesting structured output from OpenAI");
 
-        validate_reasoning_config(config)?;
+        validate_chat_reasoning(messages, config)?;
         let openai_messages = adapt_messages_to_openai(messages)?;
         let (adapted_params, _) = self.adapt_parameters_for_model(model, config);
 
@@ -639,19 +628,41 @@ pub(crate) fn openai_response_format(format: &ResponseFormat) -> Value {
     }
 }
 
-/// Forward the configured response format, leaving the body unchanged when none is set.
-fn validate_reasoning_config(config: &CompletionConfig) -> Result<()> {
-    config.validate_reasoning()?;
-    if config.preserve_reasoning
-        || config.reasoning_effort == Some(crate::llm::gateway::ReasoningEffort::Enabled)
-    {
+/// The effort value that OpenAI uses. It sends no name for "enabled", which
+/// [`validate_openai_reasoning`] rejects.
+pub(crate) fn openai_effort(effort: ReasoningEffort) -> Value {
+    match effort {
+        ReasoningEffort::Disabled => Value::from("none"),
+        named => serde_json::json!(named),
+    }
+}
+
+/// Reject the reasoning controls that neither OpenAI API can express.
+fn validate_openai_reasoning(messages: &[LlmMessage], config: &CompletionConfig) -> Result<()> {
+    let unsupported = if config.reasoning_profile.is_some() {
+        "a reasoning profile"
+    } else if config.reasoning_effort == Some(ReasoningEffort::Enabled) {
+        "the reasoning effort Enabled; use a named effort"
+    } else if messages.iter().any(|message| message.reasoning_content.is_some()) {
+        "messages that carry reasoning_content"
+    } else {
+        return Ok(());
+    };
+    Err(MojenticError::ConfigError(format!("OpenAI does not support {unsupported}")))
+}
+
+/// Chat Completions also has no way to send its own reasoning back.
+fn validate_chat_reasoning(messages: &[LlmMessage], config: &CompletionConfig) -> Result<()> {
+    validate_openai_reasoning(messages, config)?;
+    if config.preserve_reasoning {
         return Err(MojenticError::ConfigError(
-            "OpenAI gateway does not support native reasoning history or boolean reasoning enablement; use a supported named effort".into(),
+            "OpenAI Chat Completions does not support preserve_reasoning".into(),
         ));
     }
     Ok(())
 }
 
+/// Forward the configured response format, leaving the body unchanged when none is set.
 pub(crate) fn add_response_format(body: &mut Value, config: &CompletionConfig) {
     if let Some(format) = &config.response_format {
         body["response_format"] = openai_response_format(format);
@@ -700,21 +711,6 @@ impl crate::llm::recovery::RecoveryProvider for OpenAIGateway {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn unsupported_new_reasoning_controls_fail_instead_of_disappearing() {
-        use crate::llm::gateway::{CompletionConfig, ReasoningEffort};
-        assert!(super::validate_reasoning_config(&CompletionConfig::default()).is_ok());
-        assert!(super::validate_reasoning_config(&CompletionConfig {
-            reasoning_effort: Some(ReasoningEffort::Enabled),
-            ..Default::default()
-        })
-        .is_err());
-        assert!(super::validate_reasoning_config(&CompletionConfig {
-            preserve_reasoning: true,
-            ..Default::default()
-        })
-        .is_err());
-    }
     use super::*;
     use futures::stream::StreamExt;
     use std::sync::Mutex;

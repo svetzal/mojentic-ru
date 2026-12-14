@@ -4,7 +4,7 @@ pub mod boundary;
 use async_trait::async_trait;
 use futures::StreamExt;
 use mojentic::llm::gateway::ReasoningEffort;
-use mojentic::llm::gateways::{OllamaGateway, OmlxConfig, OmlxGateway};
+use mojentic::llm::gateways::{OllamaGateway, OmlxConfig, OmlxGateway, OpenAIGateway};
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor, ToolRunCtx};
 use mojentic::llm::{CompletionConfig, LlmBroker, LlmGateway, LlmMessage, ReasoningProfile};
 use serde_json::{json, Value};
@@ -276,5 +276,106 @@ async fn qwen_profile_rejects_high_before_http() {
         assert!(stream.next().await.expect("error chunk").is_err());
         assert!(gateway.complete_json("fixture-qwen", &messages, json!({}), &cfg).await.is_err());
         mock.assert_async().await;
+    }
+}
+
+/// Every public completion entry point. Returns whether the call succeeded.
+async fn every_openai_entry(
+    gateway: &OpenAIGateway,
+    model: &str,
+    messages: &[LlmMessage],
+    cfg: &CompletionConfig,
+) -> [bool; 4] {
+    let ordinary = gateway.complete(model, messages, None, cfg).await.is_ok();
+    let structured = gateway
+        .complete_json(model, messages, json!({"type":"object"}), cfg)
+        .await
+        .is_ok();
+    let stream = gateway
+        .complete_stream(model, messages, None, cfg)
+        .all(|chunk| async move { chunk.is_ok() })
+        .await;
+    let events = gateway.complete_stream_events(model, messages, cfg).is_ok();
+    [ordinary, structured, stream, events]
+}
+
+#[tokio::test]
+async fn openai_sends_each_effort_for_every_model() {
+    for model in ["o3", "gpt-4o", "a-model-nobody-registered"] {
+        for (effort, sent) in [
+            (ReasoningEffort::Disabled, "none"),
+            (ReasoningEffort::Low, "low"),
+            (ReasoningEffort::Medium, "medium"),
+            (ReasoningEffort::High, "high"),
+            (ReasoningEffort::XHigh, "xhigh"),
+        ] {
+            let server = boundary::Fixture::new();
+            server.respond(|request| {
+                let body: Value = serde_json::from_slice(
+                    request.body().and_then(|b| b.as_bytes()).expect("body"),
+                )
+                .expect("json");
+                let text = if body["stream"] == true {
+                    reply("openai", false, true)
+                } else {
+                    json!({"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]})
+                        .to_string()
+                };
+                http::Response::new(text).into()
+            });
+            let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+                .with_transport(server.transport());
+            let cfg = CompletionConfig {
+                reasoning_effort: Some(effort),
+                ..Default::default()
+            };
+            let outcome =
+                every_openai_entry(&gateway, model, &[LlmMessage::user("finish")], &cfg).await;
+            assert_eq!(outcome, [true; 4]);
+            let requests = server.requests();
+            assert_eq!(requests.len(), 3, "the events stream is not read");
+            for request in requests.iter() {
+                let body = request.body().and_then(|b| b.as_bytes()).expect("body");
+                let body: Value = serde_json::from_slice(body).expect("json");
+                assert_eq!(body["reasoning_effort"], sent, "{model} {effort:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn openai_rejects_reasoning_it_cannot_express_before_http() {
+    let question = vec![LlmMessage::user("finish")];
+    let history = vec![LlmMessage::assistant("prior").with_reasoning("native reasoning")];
+    let default = CompletionConfig::default;
+    for (messages, cfg) in [
+        (
+            &question,
+            CompletionConfig {
+                reasoning_effort: Some(ReasoningEffort::Enabled),
+                ..default()
+            },
+        ),
+        (
+            &question,
+            CompletionConfig {
+                reasoning_profile: Some(ReasoningProfile::qwen3_8()),
+                ..default()
+            },
+        ),
+        (
+            &question,
+            CompletionConfig {
+                preserve_reasoning: true,
+                ..default()
+            },
+        ),
+        (&history, default()),
+    ] {
+        let server = boundary::Fixture::new();
+        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+            .with_transport(server.transport());
+        assert_eq!(every_openai_entry(&gateway, "o3", messages, &cfg).await, [false; 4]);
+        assert!(server.requests().is_empty());
     }
 }

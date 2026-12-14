@@ -79,7 +79,6 @@ impl Default for ModelCapabilities {
 /// parameter mappings, and capabilities for OpenAI models.
 pub struct OpenAIModelRegistry {
     models: HashMap<String, ModelCapabilities>,
-    pattern_mappings: HashMap<String, ModelType>,
 }
 
 impl OpenAIModelRegistry {
@@ -87,7 +86,6 @@ impl OpenAIModelRegistry {
     pub fn new() -> Self {
         let mut registry = Self {
             models: HashMap::new(),
-            pattern_mappings: HashMap::new(),
         };
         registry.initialize_default_models();
         registry
@@ -433,107 +431,21 @@ impl OpenAIModelRegistry {
                 },
             );
         }
-
-        // Pattern mappings for unknown models
-        self.pattern_mappings.insert("o1".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("o3".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("o4".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("gpt-5.5".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("gpt-5.4".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("gpt-5.3".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("gpt-5.2".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("gpt-5.1".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("gpt-5".to_string(), ModelType::Reasoning);
-        self.pattern_mappings.insert("gpt-4".to_string(), ModelType::Chat);
-        self.pattern_mappings.insert("gpt-4.1".to_string(), ModelType::Chat);
-        self.pattern_mappings.insert("gpt-3.5".to_string(), ModelType::Chat);
-        self.pattern_mappings.insert("chatgpt".to_string(), ModelType::Chat);
-        self.pattern_mappings.insert("text-embedding".to_string(), ModelType::Embedding);
-        self.pattern_mappings
-            .insert("text-moderation".to_string(), ModelType::Moderation);
     }
 
     pub(crate) fn registered_context_window(&self, model: &str) -> Option<u32> {
         self.models.get(model).and_then(|caps| caps.max_context_tokens)
     }
 
-    /// Get the capabilities for a specific model.
+    /// Get the capabilities registered under this exact name.
+    ///
+    /// The registry does not guess from the name. An unregistered model gets
+    /// [`ModelCapabilities::default`], so Chat Completions sends `max_tokens` for it.
     pub fn get_model_capabilities(&self, model_name: &str) -> ModelCapabilities {
-        // Direct lookup first
-        if let Some(caps) = self.models.get(model_name) {
-            return caps.clone();
-        }
-
-        // Pattern matching for unknown models
-        let model_lower = model_name.to_lowercase();
-        for (pattern, model_type) in &self.pattern_mappings {
-            if model_lower.contains(pattern) {
-                warn!(
-                    model = model_name,
-                    pattern = pattern,
-                    inferred_type = ?model_type,
-                    "Using pattern matching for unknown model"
-                );
-                return self.get_default_capabilities_for_type(*model_type);
-            }
-        }
-
-        // Default to chat model if no pattern matches
-        warn!(model = model_name, "Unknown model, defaulting to chat model capabilities");
-        self.get_default_capabilities_for_type(ModelType::Chat)
-    }
-
-    fn get_default_capabilities_for_type(&self, model_type: ModelType) -> ModelCapabilities {
-        match model_type {
-            ModelType::Reasoning => ModelCapabilities {
-                model_type: ModelType::Reasoning,
-                supports_tools: false,
-                supports_streaming: false,
-                supports_vision: false,
-                max_context_tokens: None,
-                max_output_tokens: None,
-                supported_temperatures: None,
-                supports_chat_api: true,
-                supports_completions_api: false,
-                supports_responses_api: false,
-            },
-            ModelType::Chat => ModelCapabilities {
-                model_type: ModelType::Chat,
-                supports_tools: true,
-                supports_streaming: true,
-                supports_vision: false,
-                max_context_tokens: None,
-                max_output_tokens: None,
-                supported_temperatures: None,
-                supports_chat_api: true,
-                supports_completions_api: false,
-                supports_responses_api: false,
-            },
-            ModelType::Embedding => ModelCapabilities {
-                model_type: ModelType::Embedding,
-                supports_tools: false,
-                supports_streaming: false,
-                supports_vision: false,
-                max_context_tokens: None,
-                max_output_tokens: None,
-                supported_temperatures: None,
-                supports_chat_api: false,
-                supports_completions_api: false,
-                supports_responses_api: false,
-            },
-            ModelType::Moderation => ModelCapabilities {
-                model_type: ModelType::Moderation,
-                supports_tools: false,
-                supports_streaming: false,
-                supports_vision: false,
-                max_context_tokens: None,
-                max_output_tokens: None,
-                supported_temperatures: None,
-                supports_chat_api: false,
-                supports_completions_api: false,
-                supports_responses_api: false,
-            },
-        }
+        self.models.get(model_name).cloned().unwrap_or_else(|| {
+            warn!(model = model_name, "Unregistered model, using the default capabilities");
+            ModelCapabilities::default()
+        })
     }
 
     /// Check if a model is a reasoning model.
@@ -550,11 +462,6 @@ impl OpenAIModelRegistry {
     /// Register a new model with its capabilities.
     pub fn register_model(&mut self, model_name: &str, capabilities: ModelCapabilities) {
         self.models.insert(model_name.to_string(), capabilities);
-    }
-
-    /// Register a pattern for inferring model types.
-    pub fn register_pattern(&mut self, pattern: &str, model_type: ModelType) {
-        self.pattern_mappings.insert(pattern.to_string(), model_type);
     }
 }
 
@@ -644,7 +551,6 @@ mod tests {
     fn test_registry_new() {
         let registry = OpenAIModelRegistry::new();
         assert!(!registry.models.is_empty());
-        assert!(!registry.pattern_mappings.is_empty());
     }
 
     #[test]
@@ -663,17 +569,19 @@ mod tests {
     }
 
     #[test]
-    fn test_get_unknown_model_pattern_matching() {
+    fn an_unregistered_name_is_never_matched_by_its_parts() {
         let registry = OpenAIModelRegistry::new();
-        let caps = registry.get_model_capabilities("gpt-4-unknown-version");
-        assert_eq!(caps.model_type, ModelType::Chat);
-    }
-
-    #[test]
-    fn test_get_unknown_model_default() {
-        let registry = OpenAIModelRegistry::new();
-        let caps = registry.get_model_capabilities("completely-unknown-model");
-        assert_eq!(caps.model_type, ModelType::Chat);
+        for name in [
+            "completely-unknown-model",
+            "o1-unknown",
+            "gpt-5.5-unknown",
+            "o4",
+        ] {
+            let caps = registry.get_model_capabilities(name);
+            assert_eq!(caps.model_type, ModelType::Chat, "{name}");
+            assert_eq!(caps.get_token_limit_param(), "max_tokens", "{name}");
+            assert!(caps.supports_tools, "{name}");
+        }
     }
 
     #[test]
@@ -705,14 +613,6 @@ mod tests {
         );
         let caps = registry.get_model_capabilities("custom-model");
         assert!(!caps.supports_tools);
-    }
-
-    #[test]
-    fn test_register_pattern() {
-        let mut registry = OpenAIModelRegistry::new();
-        registry.register_pattern("custom-pattern", ModelType::Embedding);
-        let caps = registry.get_model_capabilities("my-custom-pattern-model");
-        assert_eq!(caps.model_type, ModelType::Embedding);
     }
 
     #[test]
@@ -880,20 +780,6 @@ mod tests {
         assert_eq!(caps.supported_temperatures, None);
     }
 
-    #[test]
-    fn test_gpt51_pattern_matching() {
-        let registry = OpenAIModelRegistry::new();
-        let caps = registry.get_model_capabilities("gpt-5.1-unknown");
-        assert_eq!(caps.model_type, ModelType::Reasoning);
-    }
-
-    #[test]
-    fn test_gpt52_pattern_matching() {
-        let registry = OpenAIModelRegistry::new();
-        let caps = registry.get_model_capabilities("gpt-5.2-unknown");
-        assert_eq!(caps.model_type, ModelType::Reasoning);
-    }
-
     // Tests for GPT-5.4 and GPT-5.5 families (added 2026-05-21)
 
     #[test]
@@ -1010,27 +896,6 @@ mod tests {
         let registry = OpenAIModelRegistry::new();
         let caps = registry.get_model_capabilities("gpt-5.4");
         assert_eq!(caps.get_token_limit_param(), "max_completion_tokens");
-    }
-
-    #[test]
-    fn test_gpt54_pattern_matching() {
-        let registry = OpenAIModelRegistry::new();
-        let caps = registry.get_model_capabilities("gpt-5.4-unknown-variant");
-        assert_eq!(caps.model_type, ModelType::Reasoning);
-    }
-
-    #[test]
-    fn test_gpt55_pattern_matching() {
-        let registry = OpenAIModelRegistry::new();
-        let caps = registry.get_model_capabilities("gpt-5.5-unknown-variant");
-        assert_eq!(caps.model_type, ModelType::Reasoning);
-    }
-
-    #[test]
-    fn test_gpt53_pattern_matching() {
-        let registry = OpenAIModelRegistry::new();
-        let caps = registry.get_model_capabilities("gpt-5.3-future-model");
-        assert_eq!(caps.model_type, ModelType::Reasoning);
     }
 
     #[test]

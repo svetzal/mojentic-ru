@@ -44,11 +44,11 @@ level or omission instead. Named values are never collapsed to true. Provider
 or model validation may reject an unsupported name when no profile is supplied.
 Ordinary, streaming, and structured output share the same mapping.
 
-The OpenAI gateway retains its existing model registry for named effort support.
-It can send XHigh to reasoning models; individual models may reject it. Boolean
-Enabled and automatic native-history preservation fail explicitly in that
-gateway. Its legacy Disabled behavior is unchanged. The OpenAI adapter does not
-send the oMLX-specific reasoning_content extension to OpenAI.
+OpenAI gets the effort you set, for every model: Disabled sends `none`, and Low,
+Medium, High and XHigh send their own names. OpenAI rejects a value that the model
+does not support, and that HTTP 400 is the error. Enabled, a reasoning profile and
+messages that carry `reasoning_content` have no OpenAI equivalent. Each one fails
+before a request is sent.
 
 ## Preserve completed reasoning
 

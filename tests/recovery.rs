@@ -1342,7 +1342,10 @@ async fn native_history_tool_schema_combination_is_frozen_all_adapters() {
         let capture = Arc::new(Capture::default());
         let gateway = RecoveryGateway::new(inner, policy(2, &capture)).expect("gateway");
         let mut history = LlmMessage::assistant("previous");
-        history.reasoning_content = Some("native trace".into());
+        if provider != Provider::OpenAi {
+            // OpenAI rejects plain reasoning text before the request.
+            history.reasoning_content = Some("native trace".into());
+        }
         let messages = [history, LlmMessage::user("next")];
         let tools: Vec<Box<dyn LlmTool>> = vec![Box::new(CountTool(Arc::new(AtomicUsize::new(0))))];
         let config = CompletionConfig {

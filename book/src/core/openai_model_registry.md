@@ -243,25 +243,18 @@ assert_eq!(caps.model_type, ModelType::Chat);
 assert!(caps.supports_tools);
 ```
 
-## Pattern Matching for Unknown Models
+## Unregistered Models
 
-When a model is not explicitly registered, the registry infers capabilities from the model name:
+The registry classifies exact names only. It does not infer anything from the parts
+of a name. An unregistered model gets the default capabilities of a chat model, so
+Chat Completions sends `max_tokens` for it:
 
 ```rust
 use mojentic::llm::gateways::openai_model_registry::get_model_registry;
 
-let registry = get_model_registry();
-
-// Unknown model with "gpt-4" prefix inherits GPT-4 capabilities
-let unknown_caps = registry.get_model_capabilities("gpt-4-future-model");
-assert!(unknown_caps.supports_tools);
-assert!(unknown_caps.supports_streaming);
-
-// Unknown model with "o" prefix is treated as a reasoning model
-let unknown_o_caps = registry.get_model_capabilities("o5-experimental");
-assert_eq!(unknown_o_caps.get_token_limit_param(), "max_completion_tokens");
-assert!(unknown_o_caps.supports_temperature(1.0));
-assert!(!unknown_o_caps.supports_temperature(0.7));
+let caps = get_model_registry().get_model_capabilities("o5-experimental");
+assert_eq!(caps.get_token_limit_param(), "max_tokens");
+assert!(caps.supports_tools);
 ```
 
 ## Common Model Categories
@@ -309,7 +302,7 @@ The OpenAI Model Registry provides:
 - Automatic parameter selection based on model type
 - Temperature validation for reasoning models
 - API endpoint support tracking
-- Pattern matching for unknown models
+- Default capabilities for unregistered models
 - A global registry for convenience
 - Custom registries for specialized use cases
 
@@ -320,5 +313,5 @@ By consulting the registry, the OpenAI gateway ensures it uses the correct param
 The registry only adapts controls the caller selected. An unset temperature or
 output limit stays absent. For a model with one allowed temperature, an explicit
 selection is rewritten to that value; for a model accepting none, it is omitted.
-Reasoning effort on a non-reasoning model is dropped with a warning. Native named
-effort mappings and explicit reasoning profile validation remain unchanged.
+Reasoning effort does not use the registry. It is sent for every model, and the
+provider rejects a value that the model does not support.
