@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-14
+
 ### Breaking changes and migration
 
 1. **`OpenAIGateway` sends completions to the OpenAI Responses API** (`/responses`).

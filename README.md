@@ -26,7 +26,7 @@ Add Mojentic to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-mojentic = "3.0"
+mojentic = "4.0"
 tokio = { version = "1", features = ["full"] }
 ```
 
