@@ -1,34 +1,15 @@
 # Usage Rules for Mojentic Rust
 
-## Coordinated 3.0.0 scope authorization
+## 4.0.0 scope
 
-**Release authorized (Stacey, 2026-10-18).** All six ports passed their 3.0.0 readiness self-assessments and CI on `main`. Publish 3.0.0 now through `foundry release <port> --bump major`, following this file's normal release process. For this release, this lifts the coordinated release hold and any instruction in this section not to bump the version, tag or publish. The CHANGELOG `Unreleased` section becomes the 3.0.0 entry.
+The scope, the rules for every port and the release process for 4.0.0 are in
+[../RELEASE-4.0.0.md](../RELEASE-4.0.0.md). Elixir is the reference port: it lands
+first, and the other ports follow its behaviour where a contract is silent.
 
-Stacey authorized the coordinated 3.0.0 initiative on October 15, 2026.
-The binding scope and release coordination live in [../RELEASE-3.0.0.md](../RELEASE-3.0.0.md):
-finished transient recovery including the October 12 amendment, native reasoning,
-context-window/first-token support, and the initiative's specified audit fixes.
-All six ports must be ready before coordinated publication. Preserve publication
-holds and report cross-repository verification gaps to the initiative.
-
-This Foundry correction completes the authorized Rust readiness self-assessment
-for RELEASE-3.0.0.md parts 1–5: missing client stream timing, executable public
-HTTP contracts, packaging isolation, fresh packaged-consumer verification,
-and synchronized release records. Preserve completed cycles 1–8, especially
-admission, capability, metadata and request-fidelity behavior. Stacey's binding
-coverage reconciliation permits progress on renewed passing evidence; the
-unexplained historical failure remains low severity and further reproduction
-is not requested. Library readiness is self-validated through public APIs and
-the packaged artifact. External providers, dependents and another port's
-executable snapshot are not prerequisites to publication. Dependents verify
-when adopting the released package; registry adoption and post-publication
-install verification remain held for coordinated release approval.
-
-Do not add Anthropic, bump versions, tag, publish, change dependencies, features,
-Rust edition, formatting edition or Tokio. Foundry owns Git finalization; leave
-changes in the working tree without committing, pushing, merging, rebasing or
-modifying refs. Write only mojentic-ru. See CONFORMANCE-3.0.0.md for the binding
-decision map and actual verification results.
+- [../OPENAI-RESPONSES.md](../OPENAI-RESPONSES.md) is binding. Report a gap or an
+  ambiguity. Do not decide a contract change here.
+- Run every gate in `.hone-gates.json` before you push.
+- Do not bump the version, tag or publish until all six ports are ready.
 
 Why this project exists and what problem does it solve: @CHARTER.md
 
