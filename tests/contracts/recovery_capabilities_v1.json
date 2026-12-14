@@ -57,6 +57,61 @@
       }
     },
     {
+      "provider": "openai_responses",
+      "capability": "local_request_cancellation",
+      "evidence": {
+        "value": "supported",
+        "endpoint": "POST https://api.openai.com/v1/responses",
+        "documentation": "https://developers.openai.com/api/docs/guides/background",
+        "inspected_on": "2026-12-14",
+        "basis": "The background guide says to close the connection to cancel a synchronous response, which is the only kind the gateway creates. It does not say when inference stops."
+      }
+    },
+    {
+      "provider": "openai_responses",
+      "capability": "remote_request_cancellation",
+      "evidence": {
+        "value": "unsupported",
+        "endpoint": "POST https://api.openai.com/v1/responses",
+        "documentation": "https://developers.openai.com/api/reference/resources/responses/methods/cancel",
+        "inspected_on": "2026-12-14",
+        "basis": "The cancel operation accepts only responses created with background set to true. The gateway never sets it."
+      }
+    },
+    {
+      "provider": "openai_responses",
+      "capability": "request_status",
+      "evidence": {
+        "value": "unsupported",
+        "endpoint": "POST https://api.openai.com/v1/responses",
+        "documentation": "https://developers.openai.com/api/reference/resources/responses/methods/retrieve",
+        "inspected_on": "2026-12-14",
+        "basis": "Retrieval needs the ID of a stored or background response. The gateway sends store: false without background, so a request with an unknown outcome has nothing to retrieve."
+      }
+    },
+    {
+      "provider": "openai_responses",
+      "capability": "idempotency",
+      "evidence": {
+        "value": "unsupported",
+        "endpoint": "POST https://api.openai.com/v1/responses",
+        "documentation": "https://developers.openai.com/api/reference/resources/responses/methods/create",
+        "inspected_on": "2026-12-14",
+        "basis": "The create reference describes no idempotency key or other facility for replaying this POST."
+      }
+    },
+    {
+      "provider": "openai_responses",
+      "capability": "exact_attempt_termination",
+      "evidence": {
+        "value": "unknown",
+        "endpoint": "POST https://api.openai.com/v1/responses",
+        "documentation": "https://developers.openai.com/api/reference/resources/responses/methods/create",
+        "inspected_on": "2026-12-14",
+        "basis": "The documentation does not prove termination of one exact wire attempt. Closing the connection is not that evidence."
+      }
+    },
+    {
       "provider": "ollama",
       "capability": "local_request_cancellation",
       "evidence": {

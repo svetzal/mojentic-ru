@@ -87,6 +87,9 @@ pub struct LlmCallTracerEvent {
     pub temperature: Option<f64>,
     /// The tools available to the LLM, if any
     pub tools: Option<Vec<HashMap<String, serde_json::Value>>>,
+    /// Facts about the request. For OpenAI, `api` is `responses` or `chat_completions`.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, serde_json::Value>,
 }
 
 impl TracerEvent for LlmCallTracerEvent {
@@ -429,6 +432,7 @@ mod tests {
             messages: vec![],
             temperature: Some(0.7),
             tools: None,
+            metadata: Default::default(),
         };
 
         assert_eq!(event.correlation_id(), "test-123");

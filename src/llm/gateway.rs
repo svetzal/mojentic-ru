@@ -62,8 +62,11 @@ pub struct CompletionConfig {
     pub reasoning_effort: Option<ReasoningEffort>,
     /// Explicit model capabilities. None delegates support/defaults to the provider.
     pub reasoning_profile: Option<crate::llm::reasoning::ReasoningProfile>,
-    /// Retain completed assistant reasoning during broker-managed tool rounds.
-    /// This does not turn reasoning on, and does not retain cancelled partial calls.
+    /// Retain completed assistant reasoning. With Ollama and oMLX, the broker keeps
+    /// it during tool rounds. With OpenAI's Responses API, the broker always does
+    /// that, and this setting makes [`crate::llm::ChatSession`] keep it for later
+    /// user turns. This does not turn reasoning on, and does not retain cancelled
+    /// partial calls.
     pub preserve_reasoning: bool,
     /// Maximum tool rounds; use `with_unlimited_tool_iterations` to disable the limit.
     pub max_tool_iterations: usize,
@@ -143,6 +146,12 @@ pub trait LlmGateway: Send + Sync {
     /// Monotonic clock used by maintained streaming adapters.
     fn stream_clock(&self) -> std::sync::Arc<dyn crate::llm::stream_timing::StreamClock> {
         crate::llm::stream_timing::system_clock()
+    }
+
+    /// The OpenAI API that this gateway sends completions to, which traces record
+    /// under `api`. `None` for every other provider.
+    fn openai_api(&self) -> Option<crate::llm::gateways::OpenAIApi> {
+        None
     }
 
     /// Query advertised context capacity without changing subsequent requests.
@@ -243,6 +252,12 @@ pub enum StreamChunk {
     Thinking(String),
     /// Complete tool calls (accumulated from stream)
     ToolCalls(Vec<crate::llm::models::LlmToolCall>),
+    /// The provider's terminal evidence and native items, after the content and
+    /// tool calls. Sent only by a gateway that returns native items.
+    Completed {
+        evidence: crate::llm::models::ResponseEvidence,
+        native_items: crate::llm::models::NativeItems,
+    },
     /// Provider-neutral heartbeat/progress for a streamed provider frame.
     Progress(StreamProgress),
     /// Provider-neutral final generation metrics when the provider exposes them.

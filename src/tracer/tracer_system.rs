@@ -82,6 +82,30 @@ impl TracerSystem {
         source: impl Into<String>,
         correlation_id: impl Into<String>,
     ) {
+        self.record_llm_call_with_metadata(
+            model,
+            messages,
+            temperature,
+            tools,
+            HashMap::new(),
+            source,
+            correlation_id,
+        );
+    }
+
+    /// Record an LLM call event with facts about the request, such as the OpenAI
+    /// API it uses
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_llm_call_with_metadata(
+        &self,
+        model: impl Into<String>,
+        messages: Vec<HashMap<String, serde_json::Value>>,
+        temperature: Option<f64>,
+        tools: Option<Vec<HashMap<String, serde_json::Value>>>,
+        metadata: HashMap<String, serde_json::Value>,
+        source: impl Into<String>,
+        correlation_id: impl Into<String>,
+    ) {
         if !self.is_enabled() {
             return;
         }
@@ -94,6 +118,7 @@ impl TracerSystem {
             messages,
             temperature,
             tools,
+            metadata,
         });
 
         self.event_store.store(event);

@@ -1,7 +1,8 @@
 //! OpenAI Gateway for LLM interactions.
 //!
 //! This module provides a gateway for interacting with OpenAI's API,
-//! including chat completions, streaming, and embeddings.
+//! including completions, streaming, and embeddings. Completions use the
+//! Responses API unless [`OpenAIApi::ChatCompletions`] is selected.
 
 use crate::error::{MojenticError, Result};
 use crate::llm::gateway::{
@@ -10,6 +11,8 @@ use crate::llm::gateway::{
 use crate::llm::gateways::openai_legacy_stream::{legacy_body_stream, OpenAiLegacyParser};
 use crate::llm::gateways::openai_messages_adapter::{adapt_messages_to_openai, convert_tool_calls};
 use crate::llm::gateways::openai_model_registry::get_model_registry;
+use crate::llm::gateways::openai_responses::{self, ResponseError};
+use crate::llm::gateways::openai_responses_stream::{responses_body_stream, ResponsesEventParser};
 use crate::llm::gateways::openai_stream_events::OpenAiEventParser;
 use crate::llm::models::{LlmGatewayResponse, LlmMessage, ResponseEvidence};
 use crate::llm::stream_events::{drive_event_stream, StreamEventError, StreamEventStream};
@@ -26,12 +29,45 @@ use std::pin::Pin;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
+/// The OpenAI API that completions are sent to. Embeddings and the model list
+/// are the same for both.
+///
+/// Only this setting selects the API. The base URL and the model name do not,
+/// and a failed request is never sent to the other API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpenAIApi {
+    /// `POST /responses`.
+    #[default]
+    Responses,
+    /// `POST /chat/completions`, for compatible servers that have only this API.
+    ChatCompletions,
+}
+
+impl OpenAIApi {
+    /// The name that traces record.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Responses => "responses",
+            Self::ChatCompletions => "chat_completions",
+        }
+    }
+
+    fn path(self) -> &'static str {
+        match self {
+            Self::Responses => "/responses",
+            Self::ChatCompletions => "/chat/completions",
+        }
+    }
+}
+
 /// Configuration for connecting to OpenAI API.
 #[derive(Debug, Clone)]
 pub struct OpenAIConfig {
     pub api_key: String,
     pub base_url: String,
     pub timeout: Option<std::time::Duration>,
+    /// The API for completions. The default is [`OpenAIApi::Responses`].
+    pub api: OpenAIApi,
 }
 
 impl Default for OpenAIConfig {
@@ -41,6 +77,7 @@ impl Default for OpenAIConfig {
             base_url: std::env::var("OPENAI_API_ENDPOINT")
                 .unwrap_or_else(|_| "https://api.openai.com/v1".to_string()),
             timeout: None,
+            api: OpenAIApi::default(),
         }
     }
 }
@@ -181,16 +218,27 @@ impl OpenAIGateway {
         (params, capabilities.supports_tools)
     }
 
-    /// Build a chat completion body with adapted parameters and response format.
-    ///
-    /// Returns the body and whether the model supports tools. Callers add
-    /// tools and streaming fields.
+    /// Build the request body for the selected API, without streaming fields.
+    fn completion_body(
+        &self,
+        model: &str,
+        messages: &[LlmMessage],
+        tools: Option<&[Box<dyn LlmTool>]>,
+        config: &CompletionConfig,
+    ) -> Result<Value> {
+        match self.config.api {
+            OpenAIApi::Responses => openai_responses::request_body(model, messages, tools, config),
+            OpenAIApi::ChatCompletions => self.chat_body(model, messages, tools, config),
+        }
+    }
+
     fn chat_body(
         &self,
         model: &str,
         messages: &[LlmMessage],
+        tools: Option<&[Box<dyn LlmTool>]>,
         config: &CompletionConfig,
-    ) -> Result<(Value, bool)> {
+    ) -> Result<Value> {
         validate_chat_reasoning(messages, config)?;
         let openai_messages = adapt_messages_to_openai(messages)?;
         let (adapted_params, supports_tools) = self.adapt_parameters_for_model(model, config);
@@ -203,17 +251,38 @@ impl OpenAIGateway {
             body[key] = value;
         }
         add_response_format(&mut body, config);
+        if let Some(tools) = tools {
+            if supports_tools {
+                let tool_defs: Vec<_> = tools.iter().map(|t| t.descriptor()).collect();
+                body["tools"] = serde_json::to_value(tool_defs)?;
+            } else {
+                warn!(model = model, "Model does not support tools, ignoring tool configuration");
+            }
+        }
 
-        Ok((body, supports_tools))
+        Ok(body)
     }
 
-    /// A POST to the chat completions endpoint carrying `body`.
-    fn chat_request(&self, body: &Value) -> crate::llm::transport::RequestBuilder {
+    /// A POST of `body` to the selected completions endpoint.
+    fn completion_request(&self, body: &Value) -> crate::llm::transport::RequestBuilder {
         self.client
-            .post(format!("{}/chat/completions", self.config.base_url))
+            .post(format!("{}{}", self.config.base_url, self.config.api.path()))
             .header("Authorization", format!("Bearer {}", self.config.api_key))
             .header("Content-Type", "application/json")
             .json(body)
+    }
+
+    /// Send an ordinary completion and return its successful response.
+    async fn send_completion(&self, body: &Value) -> Result<reqwest::Response> {
+        let response = self.completion_request(body).send().await?;
+        let status = response.status();
+        if !status.is_success() {
+            let error_text = response.text().await.unwrap_or_default();
+            return Err(MojenticError::GatewayError(format!(
+                "OpenAI API error: {status} - {error_text}"
+            )));
+        }
+        Ok(response)
     }
 
     /// Split cl100k_base tokens into bounded embedding inputs.
@@ -271,6 +340,10 @@ impl LlmGateway for OpenAIGateway {
         self.clock.clone()
     }
 
+    fn openai_api(&self) -> Option<OpenAIApi> {
+        Some(self.config.api)
+    }
+
     async fn get_model_context_window(&self, model: &str) -> Result<Option<ModelContextWindow>> {
         get_model_registry()
             .registered_context_window(model)
@@ -290,30 +363,11 @@ impl LlmGateway for OpenAIGateway {
         info!("Delegating to OpenAI for completion");
         debug!("Model: {}, Message count: {}", model, messages.len());
 
-        let (mut body, supports_tools) = self.chat_body(model, messages, config)?;
-
-        // Add tools if provided and supported
-        if let Some(tools) = tools {
-            if supports_tools {
-                let tool_defs: Vec<_> = tools.iter().map(|t| t.descriptor()).collect();
-                body["tools"] = serde_json::to_value(tool_defs)?;
-            } else {
-                warn!(model = model, "Model does not support tools, ignoring tool configuration");
-            }
+        let body = self.completion_body(model, messages, tools, config)?;
+        let response = self.send_completion(&body).await?;
+        if self.config.api == OpenAIApi::Responses {
+            return Ok(openai_responses::parse(responses_json(response).await?, model)?);
         }
-
-        // Make API request
-        let response = self.chat_request(&body).send().await?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            return Err(MojenticError::GatewayError(format!(
-                "OpenAI API error: {} - {}",
-                status, error_text
-            )));
-        }
-
         let response_body: Value = response.json().await?;
 
         // Parse content
@@ -329,10 +383,9 @@ impl LlmGateway for OpenAIGateway {
 
         Ok(LlmGatewayResponse {
             content,
-            object: None,
             tool_calls,
-            thinking: None,
             evidence: openai_response_evidence(&response_body),
+            ..Default::default()
         })
     }
 
@@ -358,34 +411,13 @@ impl LlmGateway for OpenAIGateway {
     ) -> Result<LlmGatewayResponse<Value>> {
         info!("Requesting structured output from OpenAI");
 
-        validate_chat_reasoning(messages, config)?;
-        let openai_messages = adapt_messages_to_openai(messages)?;
-        let (adapted_params, _) = self.adapt_parameters_for_model(model, config);
-
-        let mut body = serde_json::json!({
-            "model": model,
-            "messages": openai_messages,
-            "response_format": openai_response_format(&ResponseFormat::JsonObject {
-                schema: Some(schema)
-            }),
-        });
-
-        // Add adapted parameters
-        for (key, value) in adapted_params {
-            body[key] = value;
+        let config = with_schema(config, schema);
+        let body = self.completion_body(model, messages, None, &config)?;
+        let response = self.send_completion(&body).await?;
+        if self.config.api == OpenAIApi::Responses {
+            let parsed = openai_responses::parse(responses_json(response).await?, model)?;
+            return openai_responses::decode_object(parsed);
         }
-
-        let response = self.chat_request(&body).send().await?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            return Err(MojenticError::GatewayError(format!(
-                "OpenAI API error: {} - {}",
-                status, error_text
-            )));
-        }
-
         let response_body: Value = response.json().await?;
         let content = response_body["choices"][0]["message"]["content"]
             .as_str()
@@ -501,15 +533,14 @@ impl LlmGateway for OpenAIGateway {
     ) -> Pin<Box<dyn Stream<Item = Result<StreamChunk>> + Send + 'a>> {
         let timing = StreamTiming::new(self.stream_clock());
         let measure = timing.clone();
-        let source: Pin<Box<dyn Stream<Item = Result<StreamChunk>> + Send + 'a>> =
-            Box::pin(async_stream::stream! {
+        let source: Pin<Box<dyn Stream<Item = Result<StreamChunk>> + Send + 'a>> = Box::pin(
+            async_stream::stream! {
                 info!("Starting OpenAI streaming completion");
                 debug!("Model: {}, Message count: {}", model, messages.len());
 
-                // Check if model supports streaming
-                let registry = get_model_registry();
-                let capabilities = registry.get_model_capabilities(model);
-                if !capabilities.supports_streaming {
+                let capabilities = get_model_registry().get_model_capabilities(model);
+                let api = self.config.api;
+                if api == OpenAIApi::ChatCompletions && !capabilities.supports_streaming {
                     yield Err(MojenticError::GatewayError(format!(
                         "Model {} does not support streaming",
                         model
@@ -517,8 +548,8 @@ impl LlmGateway for OpenAIGateway {
                     return;
                 }
 
-                let (mut body, supports_tools) = match self.chat_body(model, messages, config) {
-                    Ok(built) => built,
+                let mut body = match self.completion_body(model, messages, tools, config) {
+                    Ok(body) => body,
                     Err(e) => {
                         yield Err(e);
                         return;
@@ -526,19 +557,9 @@ impl LlmGateway for OpenAIGateway {
                 };
                 body["stream"] = serde_json::json!(true);
 
-                // Add tools if provided and supported
-                if let Some(tools) = tools {
-                    if supports_tools {
-                        let tool_defs: Vec<_> = tools.iter().map(|t| t.descriptor()).collect();
-                        if let Ok(tools_value) = serde_json::to_value(tool_defs) {
-                            body["tools"] = tools_value;
-                        }
-                    }
-                }
-
                 // Make streaming API request
                 measure.dispatch();
-                let response = match self.chat_request(&body).send().await {
+                let response = match self.completion_request(&body).send().await {
                     Ok(r) => r,
                     Err(e) => {
                         yield Err(e.into());
@@ -554,6 +575,13 @@ impl LlmGateway for OpenAIGateway {
                     return;
                 }
 
+                if api == OpenAIApi::Responses {
+                    for await chunk in responses_body_stream(response.bytes_stream(), model, measure) {
+                        yield chunk;
+                    }
+                    return;
+                }
+
                 let mut parser = OpenAiLegacyParser::default();
                 let chunks = legacy_body_stream(response.bytes_stream(), move |line: &str| {
                     measure.observe_line(line);
@@ -562,7 +590,8 @@ impl LlmGateway for OpenAIGateway {
                 for await chunk in chunks {
                     yield chunk;
                 }
-            });
+            },
+        );
         timing.legacy(source, "openai")
     }
 
@@ -573,19 +602,42 @@ impl LlmGateway for OpenAIGateway {
         config: &'a CompletionConfig,
     ) -> std::result::Result<StreamEventStream<'a>, StreamEventError> {
         info!("Starting OpenAI stream events");
-        let (mut body, _) = self
-            .chat_body(model, messages, config)
+        let mut body = self
+            .completion_body(model, messages, None, config)
             .map_err(StreamEventError::RequestFailed)?;
         body["stream"] = serde_json::json!(true);
+        if self.config.api == OpenAIApi::Responses {
+            let parser = ResponsesEventParser {
+                model: model.into(),
+            };
+            let request = self.completion_request(&body);
+            return Ok(drive_event_stream(request, parser, self.stream_clock(), "openai"));
+        }
         body["stream_options"] = serde_json::json!({"include_usage": true});
 
         Ok(drive_event_stream(
-            self.chat_request(&body),
+            self.completion_request(&body),
             OpenAiEventParser::default(),
             self.stream_clock(),
             "openai",
         ))
     }
+}
+
+/// Use `schema` for the response, in place of any configured format.
+fn with_schema(config: &CompletionConfig, schema: Value) -> CompletionConfig {
+    CompletionConfig {
+        response_format: Some(ResponseFormat::JsonObject {
+            schema: Some(schema),
+        }),
+        ..config.clone()
+    }
+}
+
+/// Read a Responses API body.
+async fn responses_json(response: reqwest::Response) -> Result<Value> {
+    let body = response.bytes().await?;
+    Ok(serde_json::from_slice(&body).map_err(|_| ResponseError::Invalid("body is not JSON"))?)
 }
 
 /// Response fields OpenAI reports that are kept as evidence metadata.
@@ -638,7 +690,10 @@ pub(crate) fn openai_effort(effort: ReasoningEffort) -> Value {
 }
 
 /// Reject the reasoning controls that neither OpenAI API can express.
-fn validate_openai_reasoning(messages: &[LlmMessage], config: &CompletionConfig) -> Result<()> {
+pub(crate) fn validate_openai_reasoning(
+    messages: &[LlmMessage],
+    config: &CompletionConfig,
+) -> Result<()> {
     let unsupported = if config.reasoning_profile.is_some() {
         "a reasoning profile"
     } else if config.reasoning_effort == Some(ReasoningEffort::Enabled) {
@@ -686,24 +741,16 @@ impl crate::llm::recovery::RecoveryProvider for OpenAIGateway {
         schema: Option<Value>,
         stream: bool,
     ) -> Result<reqwest::Request> {
-        let mut config = config.clone();
-        if let Some(schema) = schema {
-            config.response_format = Some(ResponseFormat::JsonObject {
-                schema: Some(schema),
-            });
-        }
-        let (mut body, supports_tools) = self.chat_body(model, messages, &config)?;
+        let config = match schema {
+            Some(schema) => with_schema(config, schema),
+            None => config.clone(),
+        };
+        let mut body = self.completion_body(model, messages, tools, &config)?;
         body["stream"] = Value::Bool(stream);
-        if stream {
+        if stream && self.config.api == OpenAIApi::ChatCompletions {
             body["stream_options"] = serde_json::json!({"include_usage": true});
         }
-        if let Some(tools) = tools {
-            if supports_tools {
-                body["tools"] =
-                    serde_json::to_value(tools.iter().map(|t| t.descriptor()).collect::<Vec<_>>())?;
-            }
-        }
-        let mut request = self.chat_request(&body).build()?;
+        let mut request = self.completion_request(&body).build()?;
         *request.timeout_mut() = None;
         Ok(request)
     }
@@ -859,7 +906,7 @@ mod tests {
             .with_body(r#"{"choices":[{"message":{"role":"assistant","content":"Hello!"}}]}"#)
             .create();
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Hi")];
         let config = CompletionConfig::default();
@@ -881,7 +928,7 @@ mod tests {
             .with_body(r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"location\": \"NYC\"}"}}]}}]}"#)
             .create();
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Weather?")];
         let config = CompletionConfig::default();
@@ -904,7 +951,7 @@ mod tests {
             .with_body("Unauthorized")
             .create();
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("bad-key", server.url())
+        let gateway = boundary::chat_completions_gateway("bad-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Hi")];
         let config = CompletionConfig::default();
@@ -926,7 +973,7 @@ mod tests {
             )
             .create();
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Generate JSON")];
         let schema = serde_json::json!({"type": "object"});
@@ -950,7 +997,7 @@ mod tests {
             .with_body(r#"{"data":[{"id":"gpt-4"},{"id":"gpt-3.5-turbo"}]}"#)
             .create();
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let result = gateway.get_available_models().await;
 
@@ -972,7 +1019,7 @@ mod tests {
             .with_body(r#"{"data":[{"embedding":[0.1,0.2,0.3,0.4]}]}"#)
             .create();
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let result = gateway.calculate_embeddings("test text", None).await;
 
@@ -1010,7 +1057,7 @@ mod tests {
             })
             .expect(2)
             .create();
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let result = gateway.calculate_embeddings(&text, None).await.expect("embeddings");
         mock.assert();
@@ -1039,7 +1086,7 @@ mod tests {
             .create_async()
             .await;
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Hi")];
         let mut stream = gateway.complete_stream("gpt-4o", &messages, None, &config);
@@ -1061,7 +1108,7 @@ mod tests {
             .create_async()
             .await;
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Hi")];
         let config = CompletionConfig::default();
@@ -1146,7 +1193,7 @@ mod tests {
 
         let gateway = {
             let transport = boundary::transport_for(&(url));
-            OpenAIGateway::with_api_key_and_base_url("test-key", url).with_transport(transport)
+            boundary::chat_completions_gateway("test-key", url).with_transport(transport)
         };
         let messages = vec![LlmMessage::user("Hi")];
         let config = CompletionConfig::default();
@@ -1172,7 +1219,7 @@ mod tests {
             .create_async()
             .await;
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Hi")];
         let config = CompletionConfig::default();
@@ -1251,7 +1298,7 @@ mod tests {
             .create_async()
             .await;
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Hi")];
         let config = config_with_format(Some(ResponseFormat::JsonObject { schema: None }));
@@ -1277,7 +1324,7 @@ mod tests {
             .create_async()
             .await;
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Hi")];
 
@@ -1310,7 +1357,7 @@ mod tests {
             .create_async()
             .await;
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("Hi")];
 
@@ -1336,7 +1383,7 @@ mod tests {
             .create_async()
             .await;
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let messages = vec![LlmMessage::user("JSON")];
 
@@ -1370,7 +1417,7 @@ mod tests {
             server: &boundary::Fixture,
             config: &CompletionConfig,
         ) -> Vec<StreamEvent> {
-            let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+            let gateway = boundary::chat_completions_gateway("test-key", server.url())
                 .with_transport(server.transport());
             let messages = vec![LlmMessage::user("Hi")];
             let stream = gateway
@@ -1510,7 +1557,7 @@ mod tests {
             let url = fixture.url();
             let gateway = {
                 let transport = boundary::transport_for(&(url));
-                OpenAIGateway::with_api_key_and_base_url("test-key", url).with_transport(transport)
+                boundary::chat_completions_gateway("test-key", url).with_transport(transport)
             };
             let messages = vec![LlmMessage::user("Hi")];
             let config = CompletionConfig::default();
@@ -1536,7 +1583,7 @@ mod tests {
             .with_body(r#"{"data":[{"embedding":[0.5,0.6]}]}"#)
             .create();
 
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        let gateway = boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport());
         let result = gateway.calculate_embeddings("test", Some("text-embedding-3-small")).await;
 

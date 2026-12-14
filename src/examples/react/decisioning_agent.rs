@@ -120,6 +120,7 @@ impl BaseAsyncAgent for DecisioningAgent {
                     tool_calls: None,
                     image_paths: None,
                     reasoning_content: None,
+                    native_items: None,
                 }],
                 None,
                 decisioning_event.correlation_id.clone(),

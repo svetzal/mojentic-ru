@@ -1,0 +1,41 @@
+{
+  "model": "gpt-6.2-sol",
+  "store": false,
+  "max_output_tokens": 2000,
+  "input": [
+    {
+      "role": "system",
+      "content": "Use resolve_date for every date, one call at a time. Never compute dates yourself."
+    },
+    {
+      "role": "user",
+      "content": "Resolve 'tomorrow'. Then use that result as the reference to resolve 'next friday'. Reply with both dates."
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_f333ab57b8c141bc9367972e83a15b72",
+      "output": "2026-12-15"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "resolve_date",
+      "description": "Resolve a relative date to an ISO date",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "relative_date": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relative_date"
+        ]
+      }
+    }
+  ]
+}

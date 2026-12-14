@@ -1,15 +1,33 @@
 use crate::error::{MojenticError, Result};
 use crate::llm::gateway::{CompletionConfig, LlmGateway, StreamChunk};
-use crate::llm::models::{LlmGatewayResponse, LlmMessage, MessageRole, ResponseEvidence};
+use crate::llm::models::{
+    LlmGatewayResponse, LlmMessage, LlmToolCall, MessageRole, NativeItems, ResponseEvidence,
+};
 use crate::llm::stream_events::{StreamEvent, StreamEventError, StreamEventStream};
-use crate::llm::tools::{LlmTool, SerialToolRunner, ToolCallExecution, ToolRunCtx, ToolRunner};
+use crate::llm::tools::{
+    LlmTool, SerialToolRunner, ToolCallExecution, ToolCallOutcome, ToolRunCtx, ToolRunner,
+};
 use crate::tracer::TracerSystem;
 use futures::stream::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use tracing::{info, warn};
 use uuid::Uuid;
+
+/// The text of a finished answer, and the messages that led to it: each assistant
+/// tool call, each tool result and the answer itself.
+pub(crate) struct Turn {
+    pub(crate) text: String,
+    pub(crate) messages: Vec<LlmMessage>,
+}
+
+/// What a streamed turn yields. `Finished` is last, and only after success.
+pub(crate) enum TurnEvent {
+    Text(String),
+    Finished(Vec<LlmMessage>),
+}
 
 /// Main interface for LLM interactions
 #[derive(Clone)]
@@ -76,34 +94,7 @@ impl LlmBroker {
     ) -> Result<LlmGatewayResponse> {
         let config = config.unwrap_or_default();
         let correlation_id = correlation_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-        // Record LLM call
-        if let Some(tracer) = &self.tracer {
-            let messages_json = messages_for_trace(messages);
-
-            let tools_json = tools.map(|t| {
-                t.iter()
-                    .map(|tool| {
-                        let desc = tool.descriptor();
-                        let mut map = std::collections::HashMap::new();
-                        map.insert("name".to_string(), serde_json::json!(desc.function.name));
-                        map.insert(
-                            "description".to_string(),
-                            serde_json::json!(desc.function.description),
-                        );
-                        map
-                    })
-                    .collect()
-            });
-
-            tracer.record_llm_call(
-                &self.model,
-                messages_json,
-                config.temperature.map(f64::from),
-                tools_json,
-                "LlmBroker",
-                &correlation_id,
-            );
-        }
+        self.trace_call(messages, tools, &config, "LlmBroker", &correlation_id);
 
         // Measure call duration
         let start = std::time::Instant::now();
@@ -113,37 +104,14 @@ impl LlmBroker {
 
         let call_duration_ms = start.elapsed().as_secs_f64() * 1000.0;
 
-        // Record LLM response
-        if let Some(tracer) = &self.tracer {
-            let tool_calls_json = if !response.tool_calls.is_empty() {
-                Some(
-                    response
-                        .tool_calls
-                        .iter()
-                        .map(|tc| {
-                            let mut map = std::collections::HashMap::new();
-                            map.insert("name".to_string(), serde_json::json!(&tc.name));
-                            if let Some(id) = &tc.id {
-                                map.insert("id".to_string(), serde_json::json!(id));
-                            }
-                            map
-                        })
-                        .collect(),
-                )
-            } else {
-                None
-            };
-
-            tracer.record_llm_response_with_evidence(
-                &self.model,
-                response.content.as_ref().unwrap_or(&String::new()),
-                tool_calls_json,
-                Some(call_duration_ms),
-                response.evidence.clone(),
-                "LlmBroker",
-                &correlation_id,
-            );
-        }
+        self.trace_response(
+            response.content.as_deref().unwrap_or_default(),
+            &response.tool_calls,
+            call_duration_ms,
+            response.evidence.clone(),
+            "LlmBroker",
+            &correlation_id,
+        );
 
         Ok(response)
     }
@@ -156,6 +124,12 @@ impl LlmBroker {
     /// * `tools` - Optional tools available to the LLM
     /// * `config` - Optional completion configuration
     /// * `correlation_id` - Optional correlation ID for tracing (generates UUID if None)
+    ///
+    /// # Errors
+    /// An answer from OpenAI's Responses API that stopped early or is a refusal
+    /// returns [`MojenticError::IncompleteCompletion`]. Use
+    /// [`Self::generate_response`] to inspect one, or the finish reason of any
+    /// other gateway.
     pub async fn generate(
         &self,
         messages: &[LlmMessage],
@@ -163,123 +137,89 @@ impl LlmBroker {
         config: Option<CompletionConfig>,
         correlation_id: Option<String>,
     ) -> Result<String> {
-        let config = config.unwrap_or_default();
-        let current_messages = messages.to_vec();
-        let correlation_id = correlation_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-
-        let response = self
-            .generate_response(messages, tools, Some(config.clone()), Some(correlation_id.clone()))
-            .await?;
-
-        // Handle tool calls if present
-        if !response.tool_calls.is_empty() {
-            if let Some(tools) = tools {
-                return self
-                    .handle_tool_calls(
-                        current_messages,
-                        response,
-                        tools,
-                        &config,
-                        &correlation_id,
-                        0,
-                    )
-                    .await;
-            }
-        }
-
-        Ok(response.content.unwrap_or_default())
+        let turn = self.generate_turn(messages, tools, config, correlation_id).await?;
+        Ok(turn.text)
     }
 
-    fn handle_tool_calls<'a>(
-        &'a self,
-        mut messages: Vec<LlmMessage>,
-        response: LlmGatewayResponse,
-        tools: &'a [Box<dyn LlmTool>],
-        config: &'a CompletionConfig,
-        correlation_id: &'a str,
-        iteration: usize,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String>> + Send + 'a>> {
-        Box::pin(async move {
+    /// Run the tool loop until the model answers, and keep the messages it added.
+    pub(crate) async fn generate_turn(
+        &self,
+        messages: &[LlmMessage],
+        tools: Option<&[Box<dyn LlmTool>]>,
+        config: Option<CompletionConfig>,
+        correlation_id: Option<String>,
+    ) -> Result<Turn> {
+        let config = config.unwrap_or_default();
+        let correlation_id = correlation_id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        let mut history = messages.to_vec();
+        let mut iteration: usize = 0;
+
+        loop {
+            let response = self
+                .generate_response(
+                    &history,
+                    tools,
+                    Some(config.clone()),
+                    Some(correlation_id.clone()),
+                )
+                .await?;
+
+            let Some(tools) = tools.filter(|_| !response.tool_calls.is_empty()) else {
+                let (text, answer) = final_answer(response)?;
+                history.push(answer);
+                return Ok(Turn {
+                    text,
+                    messages: history.split_off(messages.len()),
+                });
+            };
             if config.tool_iteration_limit_reached(iteration) {
                 return Err(MojenticError::MaxToolIterationsExceeded {
                     limit: config.max_tool_iterations,
                 });
             }
-
+            iteration = iteration.saturating_add(1);
             info!("Tool calls requested: {}", response.tool_calls.len());
 
-            // Record the assistant turn that asked for tools so subsequent
-            // messages have a coherent history.
-            messages.push(LlmMessage {
+            let results = self
+                .run_tools(&response.tool_calls, tools, &correlation_id, "LlmBroker")
+                .await?;
+            history.push(LlmMessage {
                 role: MessageRole::Assistant,
-                content: response.content.clone(),
-                tool_calls: Some(response.tool_calls.clone()),
+                content: response.content,
+                tool_calls: Some(response.tool_calls),
                 image_paths: None,
-                reasoning_content: config
-                    .preserve_reasoning
-                    .then(|| response.thinking.clone())
-                    .flatten(),
+                reasoning_content: response.thinking.filter(|_| config.preserve_reasoning),
+                native_items: response.native_items,
             });
+            history.extend(results);
+        }
+    }
 
-            let outcomes = self
-                .run_tool_batch(&response.tool_calls, tools, correlation_id, "LlmBroker")
-                .await?;
-
-            for (call, outcome) in response.tool_calls.iter().zip(outcomes.iter()) {
-                let content = if outcome.ok {
-                    serde_json::to_string(
-                        outcome.result.as_ref().unwrap_or(&serde_json::Value::Null),
-                    )?
-                } else {
-                    serde_json::json!({
-                        "error": outcome.error.clone().unwrap_or_default(),
-                    })
-                    .to_string()
-                };
-                messages.push(LlmMessage {
-                    role: MessageRole::Tool,
-                    content: Some(content),
-                    tool_calls: Some(vec![call.clone()]),
-                    image_paths: None,
-                    reasoning_content: None,
-                });
-            }
-
-            let next_response = self
-                .generate_response(
-                    &messages,
-                    Some(tools),
-                    Some(config.clone()),
-                    Some(correlation_id.to_owned()),
-                )
-                .await?;
-
-            if !next_response.tool_calls.is_empty() {
-                return self
-                    .handle_tool_calls(
-                        messages,
-                        next_response,
-                        tools,
-                        config,
-                        correlation_id,
-                        iteration.saturating_add(1),
-                    )
-                    .await;
-            }
-
-            Ok(next_response.content.unwrap_or_default())
-        })
+    /// Run the requested tools, and make the message that reports each result.
+    async fn run_tools(
+        &self,
+        calls: &[LlmToolCall],
+        tools: &[Box<dyn LlmTool>],
+        correlation_id: &str,
+        source: &'static str,
+    ) -> Result<Vec<LlmMessage>> {
+        let outcomes = self.run_tool_batch(calls, tools, correlation_id, source).await?;
+        calls
+            .iter()
+            .zip(&outcomes)
+            .map(|(call, outcome)| tool_message(call, outcome))
+            .collect()
     }
 
     /// Dispatch a batch of tool calls through the configured [`ToolRunner`]
     /// and record per-call + batch tracer events.
     async fn run_tool_batch(
         &self,
-        tool_calls: &[crate::llm::models::LlmToolCall],
+        tool_calls: &[LlmToolCall],
         tools: &[Box<dyn LlmTool>],
         correlation_id: &str,
         source: &'static str,
-    ) -> Result<Vec<crate::llm::tools::ToolCallOutcome>> {
+    ) -> Result<Vec<ToolCallOutcome>> {
         let executions: Vec<ToolCallExecution> = tool_calls
             .iter()
             .enumerate()
@@ -364,19 +304,8 @@ impl LlmBroker {
         // Generate JSON schema for the type
         let schema = serde_json::to_value(schemars::schema_for!(T))?;
 
-        // Record LLM call
-        if let Some(tracer) = &self.tracer {
-            let messages_json = messages_for_trace(messages);
-
-            tracer.record_llm_call(
-                &self.model,
-                messages_json,
-                config.temperature.map(f64::from),
-                None,
-                "LlmBroker::generate_object",
-                &correlation_id,
-            );
-        }
+        const SOURCE: &str = "LlmBroker::generate_object";
+        self.trace_call(messages, None, &config, SOURCE, &correlation_id);
 
         // Measure call duration
         let start = std::time::Instant::now();
@@ -385,27 +314,28 @@ impl LlmBroker {
         let response = self
             .gateway
             .complete_json_response(&self.model, messages, schema, &config)
-            .await?;
+            .await;
 
         let call_duration_ms = start.elapsed().as_secs_f64() * 1000.0;
+        if let Err(MojenticError::IncompleteCompletion(evidence)) = &response {
+            let evidence = evidence.as_ref().clone();
+            self.trace_response("", &[], call_duration_ms, evidence, SOURCE, &correlation_id);
+        }
+        let response = response?;
 
         let json_response = response.object.ok_or_else(|| {
             MojenticError::GatewayError("Structured response carried no object".to_string())
         })?;
 
-        // Record LLM response
-        if let Some(tracer) = &self.tracer {
-            let object_str = serde_json::to_string_pretty(&json_response).unwrap_or_default();
-            tracer.record_llm_response_with_evidence(
-                &self.model,
-                format!("Structured response: {}", object_str),
-                None,
-                Some(call_duration_ms),
-                response.evidence,
-                "LlmBroker::generate_object",
-                &correlation_id,
-            );
-        }
+        let object_str = serde_json::to_string_pretty(&json_response).unwrap_or_default();
+        self.trace_response(
+            &format!("Structured response: {object_str}"),
+            &[],
+            call_duration_ms,
+            response.evidence,
+            SOURCE,
+            &correlation_id,
+        );
 
         // Deserialize the JSON into the target type
         let object: T = serde_json::from_value(json_response)?;
@@ -416,8 +346,8 @@ impl LlmBroker {
     /// Generate streaming text response from LLM
     ///
     /// Returns a stream that yields content chunks as they arrive. When tool calls
-    /// are detected, the broker executes them and recursively streams the LLM's
-    /// follow-up response.
+    /// are detected, the broker executes them and streams the LLM's follow-up
+    /// response.
     ///
     /// # Arguments
     ///
@@ -449,218 +379,119 @@ impl LlmBroker {
         config: Option<CompletionConfig>,
         correlation_id: Option<String>,
     ) -> Pin<Box<dyn Stream<Item = Result<String>> + 'a>> {
-        let config = config.unwrap_or_default();
-        let correlation_id = correlation_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-        Box::pin(self.generate_stream_with_depth(
-            messages.to_vec(),
-            tools,
-            config,
-            correlation_id,
-            0,
-        ))
+        let turn = self.stream_turn(messages, tools, config, correlation_id);
+        Box::pin(turn.filter_map(|event| {
+            futures::future::ready(match event {
+                Ok(TurnEvent::Text(text)) => Some(Ok(text)),
+                Ok(TurnEvent::Finished(_)) => None,
+                Err(error) => Some(Err(error)),
+            })
+        }))
     }
 
-    fn generate_stream_with_depth<'a>(
+    /// The streaming form of [`Self::generate_turn`].
+    pub(crate) fn stream_turn<'a>(
         &'a self,
-        current_messages: Vec<LlmMessage>,
+        messages: &'a [LlmMessage],
         tools: Option<&'a [Box<dyn LlmTool>]>,
-        config: CompletionConfig,
-        correlation_id: String,
-        depth: usize,
-    ) -> impl Stream<Item = Result<String>> + 'a {
-        async_stream::stream! {
-            if config.tool_iteration_limit_reached(depth) {
-                yield Err(MojenticError::MaxToolIterationsExceeded {
-                    limit: config.max_tool_iterations,
-                });
-                return;
-            }
-
-            // Record LLM call
-            if let Some(tracer) = &self.tracer {
-                let messages_json = messages_for_trace(&current_messages);
-
-                let tools_json = tools.map(|t| {
-                    t.iter()
-                        .map(|tool| {
-                            let desc = tool.descriptor();
-                            let mut map = std::collections::HashMap::new();
-                            map.insert("name".to_string(), serde_json::json!(desc.function.name));
-                            map.insert(
-                                "description".to_string(),
-                                serde_json::json!(desc.function.description),
-                            );
-                            map
-                        })
-                        .collect()
-                });
-
-                tracer.record_llm_call(
-                    &self.model,
-                    messages_json,
-                    config.temperature.map(f64::from),
-                    tools_json,
-                    "LlmBroker::generate_stream",
-                    &correlation_id,
-                );
-            }
-
-            let mut stream_evidence = ResponseEvidence::default();
-            let mut accumulated_content = String::new();
-            let mut accumulated_reasoning = String::new();
-            let mut accumulated_tool_calls = Vec::new();
-
-            // Measure stream duration
-            let start = std::time::Instant::now();
-
-            // Stream from gateway
-            let mut stream = self.gateway.complete_stream(
-                &self.model,
-                &current_messages,
-                tools,
-                &config,
-            );
-
-            let mut stream_error = None;
-            while let Some(chunk_result) = stream.next().await {
-                match chunk_result {
-                    Ok(StreamChunk::Content(content)) => {
-                        accumulated_content.push_str(&content);
-                        yield Ok(content);
-                    }
-                    Ok(StreamChunk::ToolCalls(tool_calls)) => {
-                        accumulated_tool_calls = tool_calls;
-                    }
-                    Ok(StreamChunk::Thinking(thinking)) => {
-                        if config.preserve_reasoning { accumulated_reasoning.push_str(&thinking); }
-                    }
-                    Ok(StreamChunk::Progress(_)) => {},
-                    Ok(StreamChunk::Metrics(metrics)) => {
-                        crate::llm::stream_timing::retain_timing(&mut stream_evidence, &metrics);
-                        stream_evidence.metadata.insert("stream_metrics".into(), serde_json::json!(metrics));
-                        stream_evidence.usage = metrics.provider_usage;
-                    }
-                    Err(e) => {
-                        stream_error = Some(e);
-                        break;
-                    }
+        config: Option<CompletionConfig>,
+        correlation_id: Option<String>,
+    ) -> impl Stream<Item = Result<TurnEvent>> + 'a {
+        const SOURCE: &str = "LlmBroker::generate_stream";
+        let config = config.unwrap_or_default();
+        let correlation_id = correlation_id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        async_stream::try_stream! {
+            let mut history = messages.to_vec();
+            let mut iteration: usize = 0;
+            loop {
+                if config.tool_iteration_limit_reached(iteration) {
+                    Err(MojenticError::MaxToolIterationsExceeded {
+                        limit: config.max_tool_iterations,
+                    })?;
                 }
-            }
+                iteration = iteration.saturating_add(1);
+                self.trace_call(&history, tools, &config, SOURCE, &correlation_id);
 
-            let call_duration_ms = start.elapsed().as_secs_f64() * 1000.0;
+                let mut evidence = ResponseEvidence::default();
+                let mut content = String::new();
+                let mut reasoning = String::new();
+                let mut tool_calls = Vec::new();
+                let mut native_items = None;
+                let mut failure = None;
 
-            // Record LLM response
-            if let Some(tracer) = &self.tracer {
-                let tool_calls_json = if !accumulated_tool_calls.is_empty() {
-                    Some(
-                        accumulated_tool_calls
-                            .iter()
-                            .map(|tc| {
-                                let mut map = std::collections::HashMap::new();
-                                map.insert("name".to_string(), serde_json::json!(&tc.name));
-                                if let Some(id) = &tc.id {
-                                    map.insert("id".to_string(), serde_json::json!(id));
-                                }
-                                map
-                            })
-                            .collect(),
-                    )
-                } else {
-                    None
-                };
-
-                tracer.record_llm_response_with_evidence(
-                    &self.model,
-                    &accumulated_content,
-                    tool_calls_json,
-                    Some(call_duration_ms),
-                    stream_evidence,
-                    "LlmBroker::generate_stream",
-                    &correlation_id,
-                );
-            }
-
-            // Publish terminal timing before propagating the original error.
-            // Failed output must never reach tool execution or session history.
-            if let Some(error) = stream_error {
-                yield Err(error);
-                return;
-            }
-
-            // Handle tool calls if present
-            if !accumulated_tool_calls.is_empty() {
-                if let Some(tools) = tools {
-                    info!("Processing {} tool call(s) in stream", accumulated_tool_calls.len());
-
-                    // Build new messages with tool results
-                    let mut new_messages = current_messages.clone();
-
-                    // Add assistant message with tool calls
-                    new_messages.push(LlmMessage {
-                        role: MessageRole::Assistant,
-                        content: Some(accumulated_content),
-                        tool_calls: Some(accumulated_tool_calls.clone()),
-                        image_paths: None,
-                        reasoning_content: (!accumulated_reasoning.is_empty()).then_some(accumulated_reasoning),
-                    });
-
-                    let outcomes = match self
-                        .run_tool_batch(
-                            &accumulated_tool_calls,
-                            tools,
-                            &correlation_id,
-                            "LlmBroker::generate_stream",
-                        )
-                        .await
-                    {
-                        Ok(o) => o,
-                        Err(e) => {
-                            yield Err(e);
-                            return;
+                let start = std::time::Instant::now();
+                let mut stream =
+                    self.gateway.complete_stream(&self.model, &history, tools, &config);
+                while let Some(chunk) = stream.next().await {
+                    match chunk {
+                        Ok(StreamChunk::Content(text)) => {
+                            content.push_str(&text);
+                            yield TurnEvent::Text(text);
                         }
-                    };
-
-                    for (call, outcome) in accumulated_tool_calls.iter().zip(outcomes.iter()) {
-                        let content = if outcome.ok {
-                            match serde_json::to_string(
-                                outcome.result.as_ref().unwrap_or(&serde_json::Value::Null),
-                            ) {
-                                Ok(s) => s,
-                                Err(e) => {
-                                    yield Err(e.into());
-                                    return;
-                                }
+                        Ok(StreamChunk::ToolCalls(calls)) => tool_calls = calls,
+                        Ok(StreamChunk::Thinking(thinking)) => {
+                            if config.preserve_reasoning {
+                                reasoning.push_str(&thinking);
                             }
-                        } else {
-                            serde_json::json!({
-                                "error": outcome.error.clone().unwrap_or_default(),
-                            })
-                            .to_string()
-                        };
-                        new_messages.push(LlmMessage {
-                            role: MessageRole::Tool,
-                            content: Some(content),
-                            tool_calls: Some(vec![call.clone()]),
-                            image_paths: None,
-                            reasoning_content: None,
-                        });
+                        }
+                        Ok(StreamChunk::Progress(_)) => {}
+                        Ok(StreamChunk::Completed { evidence: reported, native_items: items }) => {
+                            add_evidence(&mut evidence, reported);
+                            native_items = Some(items);
+                        }
+                        Ok(StreamChunk::Metrics(metrics)) => {
+                            crate::llm::stream_timing::retain_timing(&mut evidence, &metrics);
+                            evidence
+                                .metadata
+                                .insert("stream_metrics".into(), serde_json::json!(metrics));
+                            evidence.usage = metrics.provider_usage.or(evidence.usage.take());
+                        }
+                        Err(error) => {
+                            if let MojenticError::IncompleteCompletion(reported) = &error {
+                                add_evidence(&mut evidence, reported.as_ref().clone());
+                            }
+                            failure = Some(error);
+                            break;
+                        }
                     }
-
-                    // Continue streaming with updated messages, incrementing depth
-                    let mut recursive_stream = Box::pin(self.generate_stream_with_depth(
-                        new_messages,
-                        Some(tools),
-                        config.clone(),
-                        correlation_id.clone(),
-                        depth.saturating_add(1),
-                    ));
-
-                    while let Some(result) = recursive_stream.next().await {
-                        yield result;
-                    }
-                } else {
-                    warn!("LLM requested tool calls but no tools provided");
                 }
+                drop(stream);
+
+                let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
+                self.trace_response(
+                    &content,
+                    &tool_calls,
+                    duration_ms,
+                    evidence,
+                    SOURCE,
+                    &correlation_id,
+                );
+                // Publish terminal timing before propagating the original error.
+                // Failed output must never reach tool execution or session history.
+                if let Some(error) = failure {
+                    Err(error)?;
+                }
+
+                let Some(tools) = tools.filter(|_| !tool_calls.is_empty()) else {
+                    if !tool_calls.is_empty() {
+                        warn!("LLM requested tool calls but no tools provided");
+                        native_items = None;
+                    }
+                    history.push(answer_message(&content, native_items));
+                    yield TurnEvent::Finished(history.split_off(messages.len()));
+                    return;
+                };
+                info!("Processing {} tool call(s) in stream", tool_calls.len());
+                let results = self.run_tools(&tool_calls, tools, &correlation_id, SOURCE).await?;
+                history.push(LlmMessage {
+                    role: MessageRole::Assistant,
+                    content: Some(content),
+                    tool_calls: Some(tool_calls),
+                    image_paths: None,
+                    reasoning_content: (!reasoning.is_empty()).then_some(reasoning),
+                    native_items,
+                });
+                history.extend(results);
             }
         }
     }
@@ -730,16 +561,7 @@ impl LlmBroker {
                     }
                 };
 
-            if let Some(tracer) = &self.tracer {
-                tracer.record_llm_call(
-                    &self.model,
-                    messages_for_trace(messages),
-                    config.temperature.map(f64::from),
-                    None,
-                    SOURCE,
-                    &correlation_id,
-                );
-            }
+            self.trace_call(messages, None, &config, SOURCE, &correlation_id);
             let start = std::time::Instant::now();
 
             let mut content = String::new();
@@ -755,30 +577,133 @@ impl LlmBroker {
                 }
             };
 
-            if let Some(tracer) = &self.tracer {
-                tracer.record_llm_response_with_evidence(
-                    &self.model,
-                    content,
-                    None,
-                    Some(start.elapsed().as_secs_f64() * 1000.0),
-                    terminal_evidence(&terminal),
-                    SOURCE,
-                    &correlation_id,
-                );
-            }
+            self.trace_response(
+                &content,
+                &[],
+                start.elapsed().as_secs_f64() * 1000.0,
+                terminal_evidence(&terminal),
+                SOURCE,
+                &correlation_id,
+            );
             yield terminal;
         })
     }
+
+    fn trace_call(
+        &self,
+        messages: &[LlmMessage],
+        tools: Option<&[Box<dyn LlmTool>]>,
+        config: &CompletionConfig,
+        source: &str,
+        correlation_id: &str,
+    ) {
+        let Some(tracer) = &self.tracer else { return };
+        let describe = |tool: &dyn LlmTool| {
+            let function = tool.descriptor().function;
+            HashMap::from([
+                ("name".to_string(), serde_json::json!(function.name)),
+                ("description".to_string(), serde_json::json!(function.description)),
+            ])
+        };
+        tracer.record_llm_call_with_metadata(
+            &self.model,
+            messages_for_trace(messages),
+            config.temperature.map(f64::from),
+            tools.map(|tools| tools.iter().map(|tool| describe(tool.as_ref())).collect()),
+            self.api_metadata().collect(),
+            source,
+            correlation_id,
+        );
+    }
+
+    fn trace_response(
+        &self,
+        content: &str,
+        tool_calls: &[LlmToolCall],
+        duration_ms: f64,
+        mut evidence: ResponseEvidence,
+        source: &str,
+        correlation_id: &str,
+    ) {
+        let Some(tracer) = &self.tracer else { return };
+        let describe = |call: &LlmToolCall| {
+            let id = call.id.iter().map(|id| ("id".to_string(), serde_json::json!(id)));
+            std::iter::once(("name".to_string(), serde_json::json!(call.name)))
+                .chain(id)
+                .collect()
+        };
+        evidence.metadata.extend(self.api_metadata());
+        tracer.record_llm_response_with_evidence(
+            &self.model,
+            content,
+            (!tool_calls.is_empty()).then(|| tool_calls.iter().map(describe).collect()),
+            Some(duration_ms),
+            evidence,
+            source,
+            correlation_id,
+        );
+    }
+
+    /// The OpenAI API in use, for both trace events of a call.
+    fn api_metadata(&self) -> impl Iterator<Item = (String, serde_json::Value)> {
+        let api = self.gateway.openai_api();
+        api.into_iter().map(|api| ("api".to_string(), api.name().into()))
+    }
+}
+
+/// The text of a response that ends the turn, and the message that records it.
+///
+/// Calls that no tool can answer are left out with the native items that hold
+/// them, because the provider rejects a call without a result.
+fn final_answer(response: LlmGatewayResponse) -> Result<(String, LlmMessage)> {
+    let finished = response.evidence.finish_reason.as_deref() == Some("stop");
+    let unanswered = !response.tool_calls.is_empty();
+    if response.native_items.is_some() && !finished && !unanswered {
+        return Err(MojenticError::IncompleteCompletion(Box::new(response.evidence)));
+    }
+    let text = response.content.unwrap_or_default();
+    let answer = answer_message(&text, response.native_items.filter(|_| !unanswered));
+    Ok((text, answer))
+}
+
+fn answer_message(text: &str, native_items: Option<NativeItems>) -> LlmMessage {
+    LlmMessage {
+        native_items,
+        ..LlmMessage::assistant(text)
+    }
+}
+
+/// The message that reports a tool's result, or its error, to the model.
+fn tool_message(call: &LlmToolCall, outcome: &ToolCallOutcome) -> Result<LlmMessage> {
+    let content = if outcome.ok {
+        serde_json::to_string(outcome.result.as_ref().unwrap_or(&serde_json::Value::Null))?
+    } else {
+        serde_json::json!({"error": outcome.error.clone().unwrap_or_default()}).to_string()
+    };
+    Ok(LlmMessage {
+        role: MessageRole::Tool,
+        content: Some(content),
+        tool_calls: Some(vec![call.clone()]),
+        image_paths: None,
+        reasoning_content: None,
+        native_items: None,
+    })
+}
+
+/// Add what the provider reported to the client timing that is already there.
+fn add_evidence(evidence: &mut ResponseEvidence, reported: ResponseEvidence) {
+    evidence.metadata.extend(reported.metadata);
+    evidence.usage = reported.usage.or(evidence.usage.take());
+    evidence.provider_model = reported.provider_model;
+    evidence.finish_reason = reported.finish_reason;
 }
 
 /// The simplified message list recorded on an LLM call trace.
-fn messages_for_trace(
-    messages: &[LlmMessage],
-) -> Vec<std::collections::HashMap<String, serde_json::Value>> {
+fn messages_for_trace(messages: &[LlmMessage]) -> Vec<HashMap<String, serde_json::Value>> {
     messages
         .iter()
         .map(|m| {
-            let mut map = std::collections::HashMap::new();
+            let mut map = HashMap::new();
             map.insert("role".to_string(), serde_json::json!(format!("{:?}", m.role)));
             if let Some(content) = &m.content {
                 map.insert("content".to_string(), serde_json::json!(content));

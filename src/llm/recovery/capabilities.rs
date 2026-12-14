@@ -42,6 +42,43 @@ impl CapabilityEvidenceSet {
             exact_attempt_termination: self.exact_attempt_termination.value,
         }
     }
+    /// OpenAI's Responses API. [`Provider::OpenAi`] alone is Chat Completions.
+    pub(crate) fn openai_responses() -> Self {
+        let evidence = |value, documentation, basis| CapabilityEvidence {
+            value,
+            endpoint: "POST https://api.openai.com/v1/responses",
+            documentation,
+            inspected_on: "2026-12-14",
+            basis,
+        };
+        Self {
+            local_request_cancellation: evidence(
+                Support::Supported,
+                "https://developers.openai.com/api/docs/guides/background",
+                "The background guide says to close the connection to cancel a synchronous response, which is the only kind the gateway creates. It does not say when inference stops.",
+            ),
+            remote_request_cancellation: evidence(
+                Support::Unsupported,
+                "https://developers.openai.com/api/reference/resources/responses/methods/cancel",
+                "The cancel operation accepts only responses created with background set to true. The gateway never sets it.",
+            ),
+            request_status: evidence(
+                Support::Unsupported,
+                "https://developers.openai.com/api/reference/resources/responses/methods/retrieve",
+                "Retrieval needs the ID of a stored or background response. The gateway sends store: false without background, so a request with an unknown outcome has nothing to retrieve.",
+            ),
+            idempotency: evidence(
+                Support::Unsupported,
+                "https://developers.openai.com/api/reference/resources/responses/methods/create",
+                "The create reference describes no idempotency key or other facility for replaying this POST.",
+            ),
+            exact_attempt_termination: evidence(
+                Support::Unknown,
+                "https://developers.openai.com/api/reference/resources/responses/methods/create",
+                "The documentation does not prove termination of one exact wire attempt. Closing the connection is not that evidence.",
+            ),
+        }
+    }
     pub(crate) fn for_provider(provider: Provider) -> Self {
         match provider {
             Provider::Ollama => Self {

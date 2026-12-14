@@ -488,6 +488,7 @@ impl LlmGateway for OmlxGateway {
             tool_calls: tool_calls.unwrap_or_default(),
             thinking: reply.text("reasoning_content"),
             evidence: reply.evidence,
+            native_items: None,
         })
     }
 
@@ -533,6 +534,7 @@ impl LlmGateway for OmlxGateway {
             tool_calls: Vec::new(),
             thinking: reply.text("reasoning_content"),
             evidence: reply.evidence,
+            native_items: None,
         })
     }
 

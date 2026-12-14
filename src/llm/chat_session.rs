@@ -4,13 +4,14 @@
 //! and automatically handles context window limits using token counting.
 
 use crate::error::Result;
-use crate::llm::broker::LlmBroker;
+use crate::llm::broker::{LlmBroker, TurnEvent};
 use crate::llm::gateway::CompletionConfig;
 use crate::llm::gateways::TokenizerGateway;
 use crate::llm::models::{LlmMessage, MessageRole};
 use crate::llm::tools::LlmTool;
 use futures::stream::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::pin::Pin;
 
 /// An LLM message with token count metadata.
@@ -49,6 +50,10 @@ impl SizedLlmMessage {
 /// `ChatSession` maintains a list of messages and automatically trims old messages
 /// when the total token count exceeds the configured maximum context size. The system
 /// prompt (first message) is always preserved.
+///
+/// History holds each question and its answer text. With OpenAI's Responses API and
+/// [`CompletionConfig::preserve_reasoning`], it holds the whole turn instead: the
+/// model's encrypted reasoning, its tool calls and their results.
 ///
 /// # Examples
 ///
@@ -151,18 +156,17 @@ impl ChatSession {
         let messages: Vec<LlmMessage> = self.messages.iter().map(|m| m.message.clone()).collect();
         let config = self.completion_config.clone();
 
-        let response = self
+        let turn = self
             .broker
-            .generate(&messages, self.tools.as_deref(), Some(config), None)
+            .generate_turn(&messages, self.tools.as_deref(), Some(config), None)
             .await?;
 
         // Ensure all messages in history have token counts
         self.ensure_all_messages_are_sized();
 
-        // Add assistant response
-        self.insert_message(LlmMessage::assistant(&response));
+        self.record_answer(&turn.text, turn.messages);
 
-        Ok(response)
+        Ok(turn.text)
     }
 
     /// Send a message to the LLM and get a streaming response.
@@ -203,36 +207,52 @@ impl ChatSession {
         let config = self.completion_config.clone();
 
         Box::pin(async_stream::stream! {
-            let mut accumulated = Vec::new();
+            let mut answer = String::new();
+            let mut turn = Vec::new();
             let tools_ref = self.tools.as_deref();
-            let mut inner_stream = self.broker.generate_stream(&messages, tools_ref, Some(config), None);
+            let mut events =
+                Box::pin(self.broker.stream_turn(&messages, tools_ref, Some(config), None));
 
-            while let Some(result) = inner_stream.next().await {
-                match &result {
-                    Ok(chunk) => {
-                        accumulated.push(chunk.clone());
-                        yield result;
+            while let Some(event) = events.next().await {
+                match event {
+                    Ok(TurnEvent::Text(text)) => {
+                        answer.push_str(&text);
+                        yield Ok(text);
                     }
-                    Err(_) => {
-                        yield result;
+                    Ok(TurnEvent::Finished(messages)) => turn = messages,
+                    Err(error) => {
+                        yield Err(error);
                         return;
                     }
                 }
             }
 
-            // Stream consumed — finalize
-            drop(inner_stream);
+            // Stream consumed, so finalize
+            drop(events);
             self.ensure_all_messages_are_sized();
-            let full_response = accumulated.join("");
-            self.insert_message(LlmMessage::assistant(&full_response));
+            self.record_answer(&answer, turn);
         })
+    }
+
+    /// Add a finished turn: whole when the caller keeps reasoning and the provider
+    /// returned native items, and otherwise only the answer text.
+    fn record_answer(&mut self, text: &str, turn: Vec<LlmMessage>) {
+        let native = turn.iter().any(|message| message.native_items.is_some());
+        if self.completion_config.preserve_reasoning && native {
+            let sized: Vec<_> =
+                turn.into_iter().map(|message| self.build_sized_message(message)).collect();
+            self.messages.extend(sized);
+            self.trim();
+        } else {
+            self.insert_message(LlmMessage::assistant(text));
+        }
     }
 
     /// Insert a message into the conversation history.
     ///
     /// If the total token count exceeds `max_context`, the oldest messages
     /// are removed until the total is under the limit. The system prompt
-    /// (index 0) is always preserved.
+    /// (index 0) is always preserved. A tool result goes with the call it answers.
     ///
     /// # Arguments
     ///
@@ -240,14 +260,17 @@ impl ChatSession {
     pub fn insert_message(&mut self, message: LlmMessage) {
         let sized_message = self.build_sized_message(message);
         self.messages.push(sized_message);
+        self.trim();
+    }
 
-        // Trim messages if over context limit
-        let mut total_length: usize = self.messages.iter().map(|m| m.token_length).sum();
-
-        while total_length > self.max_context && self.messages.len() > 1 {
-            // Remove the oldest message (index 1 to preserve system prompt at 0)
-            let removed = self.messages.remove(1);
-            total_length -= removed.token_length;
+    /// Remove the oldest messages while the history is over the context limit.
+    fn trim(&mut self) {
+        while self.total_tokens() > self.max_context && self.messages.len() > 1 {
+            // Index 0 is the system prompt
+            self.messages.remove(1);
+            while self.messages.get(1).is_some_and(|m| m.role() == MessageRole::Tool) {
+                self.messages.remove(1);
+            }
         }
     }
 
@@ -263,11 +286,15 @@ impl ChatSession {
 
     /// Build a sized message from a regular message
     fn build_sized_message(&self, message: LlmMessage) -> SizedLlmMessage {
-        let token_length = if let Some(content) = &message.content {
-            self.tokenizer_gateway.encode(content).len()
-        } else {
-            0
-        };
+        let count = |text: &str| self.tokenizer_gateway.encode(text).len();
+        let mut token_length = message.content.as_deref().map_or(0, count);
+        if message.role == MessageRole::Assistant {
+            // A provider does not say how many input tokens encrypted reasoning uses,
+            // so native items are not counted.
+            for call in message.tool_calls.iter().flatten() {
+                token_length += count(&call.name) + count(&json!(call.arguments).to_string());
+            }
+        }
 
         SizedLlmMessage::new(message, token_length)
     }
@@ -371,7 +398,7 @@ mod tests {
     use crate::llm::tools::{FunctionDescriptor, ToolDescriptor};
     use async_trait::async_trait;
     use futures::stream::{self, Stream};
-    use serde_json::{json, Value};
+    use serde_json::Value;
     use std::collections::HashMap;
     use std::pin::Pin;
     use std::sync::{Arc, Mutex};
@@ -850,6 +877,7 @@ mod tests {
             tool_calls: None,
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         };
 
         session.insert_message(message);

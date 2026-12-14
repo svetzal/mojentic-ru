@@ -287,6 +287,7 @@ impl LlmGateway for OllamaGateway {
             tool_calls,
             thinking,
             evidence: ollama_evidence(&response_body),
+            native_items: None,
         })
     }
 
@@ -974,6 +975,7 @@ mod tests {
             tool_calls: Some(vec![tool_call]),
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }];
 
         let result = adapt_messages_to_ollama(&messages).unwrap();
@@ -992,6 +994,7 @@ mod tests {
             tool_calls: None,
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }];
 
         let result = adapt_messages_to_ollama(&messages).unwrap();
@@ -1008,6 +1011,7 @@ mod tests {
             tool_calls: None,
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }];
 
         let result = adapt_messages_to_ollama(&messages).unwrap();

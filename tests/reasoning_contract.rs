@@ -4,7 +4,7 @@ pub mod boundary;
 use async_trait::async_trait;
 use futures::StreamExt;
 use mojentic::llm::gateway::ReasoningEffort;
-use mojentic::llm::gateways::{OllamaGateway, OmlxConfig, OmlxGateway, OpenAIGateway};
+use mojentic::llm::gateways::{OllamaGateway, OmlxConfig, OmlxGateway, OpenAIApi, OpenAIGateway};
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor, ToolRunCtx};
 use mojentic::llm::{CompletionConfig, LlmBroker, LlmGateway, LlmMessage, ReasoningProfile};
 use serde_json::{json, Value};
@@ -323,7 +323,7 @@ async fn openai_sends_each_effort_for_every_model() {
                 };
                 http::Response::new(text).into()
             });
-            let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+            let gateway = boundary::chat_completions_gateway("test-key", server.url())
                 .with_transport(server.transport());
             let cfg = CompletionConfig {
                 reasoning_effort: Some(effort),
@@ -373,9 +373,16 @@ async fn openai_rejects_reasoning_it_cannot_express_before_http() {
         (&history, default()),
     ] {
         let server = boundary::Fixture::new();
-        let gateway = OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
-            .with_transport(server.transport());
-        assert_eq!(every_openai_entry(&gateway, "o3", messages, &cfg).await, [false; 4]);
+        let chat = boundary::chat_completions_gateway("test-key", server.url());
+        let responses = OpenAIGateway::with_api_key_and_base_url("test-key", server.url());
+        for gateway in [chat, responses] {
+            // The Responses API can send its own reasoning back.
+            if cfg.preserve_reasoning && gateway.openai_api() == Some(OpenAIApi::Responses) {
+                continue;
+            }
+            let gateway = gateway.with_transport(server.transport());
+            assert_eq!(every_openai_entry(&gateway, "o3", messages, &cfg).await, [false; 4]);
+        }
         assert!(server.requests().is_empty());
     }
 }

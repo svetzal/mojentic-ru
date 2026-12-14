@@ -42,7 +42,7 @@ use mojentic::{
     error::{MojenticError, Result},
     llm::{
         gateway::{CompletionConfig, ModelContextWindow},
-        gateways::{OllamaConfig, OllamaGateway, OpenAIGateway},
+        gateways::{OllamaConfig, OllamaGateway},
         recovery::{RecoveryGateway, RecoveryPolicy},
         LlmGatewayResponse, LlmMessage,
     },
@@ -85,7 +85,7 @@ fn gateway(provider: &str, host: &str, wrapped: bool) -> Arc<dyn LlmGateway> {
             })
             .with_transport(transport)
         }),
-        "openai" => wrap!(OpenAIGateway::with_api_key_and_base_url("metadata-key", host)
+        "openai" => wrap!(boundary::chat_completions_gateway("metadata-key", host)
             .with_transport(boundary::transport_for(host))),
         _ => panic!("unknown contract provider"),
     }

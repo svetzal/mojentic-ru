@@ -1,0 +1,57 @@
+{
+  "model": "gpt-6.2-sol",
+  "store": false,
+  "max_output_tokens": 6000,
+  "input": [
+    {
+      "role": "user",
+      "content": "Account numbers are primes. Find the 23rd prime after 1000 by careful reasoning, look up that account, then look up the account whose number is the next prime larger than (first balance modulo 997 plus 500). Report both balances. Make one lookup at a time."
+    },
+    {
+      "arguments": "{\"account\":1153}",
+      "call_id": "call_4c3828fa53454954ab4c1c23b7954516",
+      "id": "fc_0881daeb70da5981016b2035ee7e9487d283349ab9bca9ebba",
+      "name": "lookup_balance",
+      "status": "completed",
+      "type": "function_call"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_4c3828fa53454954ab4c1c23b7954516",
+      "output": "48211"
+    },
+    {
+      "content": [],
+      "encrypted_content": "encrypted-placeholder-01",
+      "id": "rs_0881daeb70da5981016b2035ea8ecc87d28e79fc03e38c1303",
+      "summary": [],
+      "type": "reasoning"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "lookup_balance",
+      "description": "Return the balance in cents for an account number",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account"
+        ]
+      },
+      "strict": false
+    }
+  ],
+  "reasoning": {
+    "effort": "high",
+    "summary": "auto"
+  }
+}

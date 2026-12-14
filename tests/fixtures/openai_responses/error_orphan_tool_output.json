@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "validation_error",
+    "message": "No tool call found for function call output with call_id call_f333ab57b8c141bc9367972e83a15b72.",
+    "param": "input",
+    "type": "invalid_request_error"
+  }
+}

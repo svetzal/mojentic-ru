@@ -71,8 +71,11 @@ impl StreamTiming {
             return;
         }
         let mut state = self.measurement.lock().unwrap_or_else(|e| e.into_inner());
-        if frame["usage"].is_object() {
-            state.usage = Some(frame["usage"].clone());
+        // A Responses API event has its usage inside the response it reports.
+        for usage in [&frame["usage"], &frame["response"]["usage"]] {
+            if usage.is_object() {
+                state.usage = Some(usage.clone());
+            }
         }
         if state.first.is_some() {
             return;
@@ -83,7 +86,12 @@ impl StreamTiming {
             &frame["choices"][0]["delta"]
         };
         let nonempty = |value: &Value| value.as_str().is_some_and(|text| !text.is_empty());
-        let kind = if nonempty(&delta["thinking"]) || nonempty(&delta["reasoning_content"]) {
+        let responses_delta = |name: &str| frame["type"] == name && nonempty(&frame["delta"]);
+        let kind = if responses_delta("response.output_text.delta") {
+            Some("content")
+        } else if responses_delta("response.function_call_arguments.delta") {
+            Some("tool_call")
+        } else if nonempty(&delta["thinking"]) || nonempty(&delta["reasoning_content"]) {
             Some("thinking")
         } else if nonempty(&delta["content"]) {
             Some("content")

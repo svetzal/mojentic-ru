@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "invalid_encrypted_content",
+    "message": "The encrypted content for item rs_0881daeb70da5981016b2035ea8ecc87d28e79fc03e38c1303 could not be verified. Reason: Encrypted content could not be decrypted or parsed.",
+    "param": null,
+    "type": "invalid_request_error"
+  }
+}

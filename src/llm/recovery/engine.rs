@@ -1,11 +1,12 @@
 use super::{
     adapter::{RecoveryGateway, RecoveryProvider},
-    frames::Frames,
+    frames::{Encoding, Frames},
     *,
 };
 use crate::llm::stream_timing::{retain_timing, StreamTiming};
 use crate::llm::{
     gateway::{StreamMetrics, StreamProgress},
+    gateways::OpenAIApi,
     models::LlmGatewayResponse,
     stream_events::LineBuffer,
 };
@@ -70,6 +71,7 @@ impl std::error::Error for PrivateEvidence {
 struct Attempt<'a> {
     policy: &'a RecoveryPolicy,
     provider: Provider,
+    encoding: Encoding,
     operation: Operation,
     logical: Uuid,
     number: u32,
@@ -82,10 +84,16 @@ struct Attempt<'a> {
     delivered: std::sync::Arc<std::sync::Mutex<SemanticProgress>>,
 }
 impl<'a> Attempt<'a> {
-    fn new(policy: &'a RecoveryPolicy, provider: Provider, operation: Operation) -> Self {
+    fn new(
+        policy: &'a RecoveryPolicy,
+        provider: Provider,
+        encoding: Encoding,
+        operation: Operation,
+    ) -> Self {
         Self {
             policy,
             provider,
+            encoding,
             operation,
             logical: Uuid::new_v4(),
             number: 0,
@@ -589,7 +597,7 @@ async fn body(
                     && state.current.http_status.is_some_and(|s| (200..300).contains(&s))
                 {
                     super::frames::observe_response(
-                        state.provider,
+                        &state.encoding,
                         &collected,
                         &mut state.current.progress.observed,
                     );
@@ -616,13 +624,30 @@ async fn body(
         }
     }
 }
+/// The encoding that the gateway will return for this request.
+fn encoding<G: RecoveryProvider>(gateway: &G, request: &reqwest::Request) -> Encoding {
+    let model = || {
+        let body = request.body()?.as_bytes()?;
+        let body: serde_json::Value = serde_json::from_slice(body).ok()?;
+        body["model"].as_str().map(String::from)
+    };
+    match gateway.openai_api() {
+        Some(OpenAIApi::Responses) => Encoding::Responses(model().unwrap_or_default()),
+        _ => Encoding::Chat(gateway.recovery_provider()),
+    }
+}
 pub(super) async fn complete<G: RecoveryProvider>(
     gateway: &RecoveryGateway<G>,
     request: reqwest::Request,
     operation: Operation,
     call: &RecoveryCall,
 ) -> Result<Recovered<LlmGatewayResponse<serde_json::Value>>, RecoveryError> {
-    let mut state = Attempt::new(&gateway.policy, gateway.inner.recovery_provider(), operation);
+    let mut state = Attempt::new(
+        &gateway.policy,
+        gateway.inner.recovery_provider(),
+        encoding(&gateway.inner, &request),
+        operation,
+    );
     let structured_output = operation == Operation::Structured
         || request
             .body()
@@ -645,7 +670,7 @@ pub(super) async fn complete<G: RecoveryProvider>(
             }
             state.current.phase = Some(Phase::Decoding);
             match super::frames::decode(
-                state.provider,
+                &state.encoding,
                 &collected,
                 operation == Operation::Structured,
             ) {
@@ -699,6 +724,7 @@ pub(super) fn stream<G: RecoveryProvider>(
         client: gateway.client.clone(),
         policy: gateway.policy.clone(),
         provider: gateway.inner.recovery_provider(),
+        encoding: encoding(&gateway.inner, &request),
         timing: StreamTiming::new(gateway.inner.stream_clock()),
     };
     let call = RecoveryCall {
@@ -763,6 +789,7 @@ struct StreamOwner {
     client: crate::llm::transport::Client,
     policy: RecoveryPolicy,
     provider: Provider,
+    encoding: Encoding,
     timing: StreamTiming,
 }
 fn stream_owned(
@@ -772,7 +799,7 @@ fn stream_owned(
     delivered: std::sync::Arc<std::sync::Mutex<SemanticProgress>>,
 ) -> Pin<Box<dyn Stream<Item = RecoveryStreamEvent> + Send>> {
     Box::pin(async_stream::stream! {
-        let mut state = Attempt::new(&gateway.policy, gateway.provider, Operation::Streaming);
+        let mut state = Attempt::new(&gateway.policy, gateway.provider, gateway.encoding.clone(), Operation::Streaming);
         state.delivered = delivered;
         state.stream_timing = Some(gateway.timing.clone());
         loop {
@@ -785,10 +812,10 @@ fn stream_owned(
             } else {
                 let mut bytes = response.bytes_stream();
                 let mut lines = LineBuffer::default();
-                let mut frames = Frames::new(state.provider);
+                let mut frames = Frames::new(&state.encoding);
                 let mut failed = false;
                 let mut raw_evidence = Vec::new();
-                while !frames.terminal {
+                while !frames.terminal() {
                     let chunk = tokio::select! { biased;
                         _ = call.cancellation.cancelled() => { state.cancel(); failed = true; None },
                         chunk = bytes.next() => chunk,
@@ -818,7 +845,7 @@ fn stream_owned(
                 if call.cancellation.is_cancelled() { state.cancel(); failed = true; }
                 drop(bytes);
                 if state.current.category == Category::Cancellation { state.current = state.current.clone().with_cause(PrivateEvidence::new(raw_evidence)); }
-                if frames.terminal && !failed {
+                if frames.terminal() && !failed {
                     match frames.response() {
                         Ok(value) => { state.emit(Transition::AttemptSucceeded, None, false); yield RecoveryStreamEvent::Completed(Box::new(Recovered { value, report: state.report() })); return; },
                         Err(cause) => state.decode_failure(cause),

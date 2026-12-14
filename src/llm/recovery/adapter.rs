@@ -3,6 +3,7 @@ use crate::{
     error::{MojenticError, Result},
     llm::{
         gateway::{CompletionConfig, LlmGateway, ModelContextWindow, StreamChunk},
+        gateways::OpenAIApi,
         models::{LlmGatewayResponse, LlmMessage},
         stream_events::{StreamEventError, StreamEventStream},
         tools::LlmTool,
@@ -77,7 +78,10 @@ impl<G: RecoveryProvider> RecoveryGateway<G> {
     /// Provider documentation, inspection dates and limitations for each facility.
     /// Local cancellation is never evidence of exact remote attempt termination.
     pub fn capability_evidence(&self) -> CapabilityEvidenceSet {
-        CapabilityEvidenceSet::for_provider(self.inner.recovery_provider())
+        match self.inner.openai_api() {
+            Some(OpenAIApi::Responses) => CapabilityEvidenceSet::openai_responses(),
+            _ => CapabilityEvidenceSet::for_provider(self.inner.recovery_provider()),
+        }
     }
     /// Full metadata for an ordinary completion. No tool is executed by this method.
     pub async fn complete_with_recovery(
@@ -97,6 +101,7 @@ impl<G: RecoveryProvider> RecoveryGateway<G> {
                     thinking: r.value.thinking,
                     tool_calls: r.value.tool_calls,
                     evidence: r.value.evidence,
+                    native_items: r.value.native_items,
                     object: None,
                 },
                 report: r.report,
@@ -172,6 +177,10 @@ impl<G: RecoveryProvider> LlmGateway for RecoveryGateway<G> {
         self.inner.stream_clock()
     }
 
+    fn openai_api(&self) -> Option<OpenAIApi> {
+        self.inner.openai_api()
+    }
+
     async fn get_model_context_window(&self, model: &str) -> Result<Option<ModelContextWindow>> {
         self.inner.get_model_context_window(model).await
     }
@@ -236,7 +245,8 @@ impl<G: RecoveryProvider> LlmGateway for RecoveryGateway<G> {
                     RecoveryStreamEvent::Content(text) => yield Ok(StreamChunk::Content(text)),
                     RecoveryStreamEvent::Reasoning(text) => yield Ok(StreamChunk::Thinking(text)),
                     RecoveryStreamEvent::Completed(response) => { if let Some(metrics) = response.report.stream_metrics { yield Ok(StreamChunk::Metrics(*metrics)); }
-                        if !response.value.tool_calls.is_empty() { yield Ok(StreamChunk::ToolCalls(response.value.tool_calls)); } },
+                        if !response.value.tool_calls.is_empty() { yield Ok(StreamChunk::ToolCalls(response.value.tool_calls)); }
+                        if let Some(native_items) = response.value.native_items { yield Ok(StreamChunk::Completed { evidence: response.value.evidence, native_items }); } },
                     RecoveryStreamEvent::Failed(error) => { if let Some(metrics) = error.stream_metrics.clone() { yield Ok(StreamChunk::Metrics(*metrics)); } yield Err(legacy(error)); break; },
                     _ => {}
                 }

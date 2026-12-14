@@ -20,6 +20,20 @@ pub enum MojenticError {
     #[error("API error: {0}")]
     ApiError(String),
 
+    /// The provider stopped before it finished its answer, for example at the
+    /// output limit, or refused. Carries the finish reason, usage and metadata.
+    #[error("incomplete completion (finish reason: {})", .0.finish_reason.as_deref().unwrap_or("unknown"))]
+    IncompleteCompletion(Box<crate::llm::models::ResponseEvidence>),
+
+    /// The provider accepted the request and then reported a failure. Carries its
+    /// error object.
+    #[error("provider error: {0}")]
+    ProviderError(serde_json::Value),
+
+    /// A completion stream ended, or sent an event, that proves no completion.
+    #[error("{0}")]
+    Stream(Box<crate::llm::stream_events::StreamEventError>),
+
     #[error("Serialization error: {0}")]
     SerializationError(#[from] serde_json::Error),
 

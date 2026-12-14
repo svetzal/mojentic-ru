@@ -1,0 +1,27 @@
+{
+  "model": "gpt-6.2-sol",
+  "store": false,
+  "max_output_tokens": 2000,
+  "input": "Capital of Canada",
+  "text": {
+    "format": {
+      "type": "json_schema",
+      "name": "response",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    }
+  }
+}

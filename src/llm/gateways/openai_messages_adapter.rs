@@ -76,6 +76,16 @@ fn encode_image_as_base64(file_path: &str) -> Result<String> {
     Ok(format!("data:image/{};base64,{}", image_type, base64_data))
 }
 
+/// The URL of each image that can be read. An unreadable file is logged and skipped.
+pub(crate) fn encode_images(paths: &[String]) -> Vec<String> {
+    let encode = |path: &String| {
+        encode_image_as_base64(path)
+            .inspect_err(|error| warn!(%path, %error, "Failed to encode image"))
+            .ok()
+    };
+    paths.iter().filter_map(encode).collect()
+}
+
 /// Adapt LLM messages to OpenAI format.
 pub fn adapt_messages_to_openai(messages: &[LlmMessage]) -> Result<Vec<Value>> {
     adapt_messages_to_openai_with_reasoning(messages, false)
@@ -113,21 +123,9 @@ pub fn adapt_messages_to_openai_with_reasoning(
                         }
 
                         // Add images
-                        for path in image_paths {
-                            match encode_image_as_base64(path) {
-                                Ok(data_url) => {
-                                    content_parts.push(serde_json::json!({
-                                        "type": "image_url",
-                                        "image_url": {
-                                            "url": data_url
-                                        }
-                                    }));
-                                }
-                                Err(e) => {
-                                    warn!(path = path, error = %e, "Failed to encode image");
-                                }
-                            }
-                        }
+                        content_parts.extend(encode_images(image_paths).into_iter().map(
+                            |url| serde_json::json!({"type": "image_url", "image_url": {"url": url}}),
+                        ));
 
                         serde_json::json!({
                             "role": "user",
@@ -355,6 +353,7 @@ mod tests {
             tool_calls: Some(vec![tool_call]),
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }];
 
         let result = adapt_messages_to_openai(&messages).unwrap();
@@ -384,6 +383,7 @@ mod tests {
             }]),
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }];
 
         let result = adapt_messages_to_openai(&messages).unwrap();

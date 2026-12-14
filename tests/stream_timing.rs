@@ -36,7 +36,7 @@ async fn first_frame_precedence_crosses_public_http_boundary() {
 }
 
 use mojentic::llm::{
-    gateways::{OmlxConfig, OmlxGateway, OpenAIGateway},
+    gateways::{OmlxConfig, OmlxGateway},
     recovery::RecoveryPolicy,
     stream_timing::StreamClock,
     StreamEvent,
@@ -134,7 +134,7 @@ fn gateway(
         _ => {
             let g = {
                 let transport = boundary::transport_for(url);
-                OpenAIGateway::with_api_key_and_base_url("test-key", url).with_transport(transport)
+                boundary::chat_completions_gateway("test-key", url).with_transport(transport)
             }
             .with_stream_clock(clock);
             if recovery {
@@ -512,7 +512,7 @@ async fn section2_native_recovery_terminal_success_and_failure_retain_timing() {
                 }
                 _ => {
                     native_recovery_case(
-                        OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+                        boundary::chat_completions_gateway("test-key", server.url())
                             .with_transport(server.transport())
                             .with_stream_clock(clock.clone()),
                         case,

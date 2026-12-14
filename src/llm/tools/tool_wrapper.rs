@@ -54,6 +54,7 @@ impl ToolWrapper {
             tool_calls: None,
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }]
     }
 }
@@ -80,6 +81,7 @@ impl LlmTool for ToolWrapper {
             tool_calls: None,
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         });
 
         let response = self.broker.generate(&messages, Some(&self.tools), None, None).await?;

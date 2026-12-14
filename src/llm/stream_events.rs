@@ -118,6 +118,23 @@ impl StreamEventError {
     }
 }
 
+/// The same failure for [`crate::llm::LlmGateway::complete_stream`].
+impl From<StreamEventError> for MojenticError {
+    fn from(error: StreamEventError) -> Self {
+        match error {
+            StreamEventError::IncompleteCompletion(evidence) => {
+                MojenticError::IncompleteCompletion(evidence)
+            }
+            StreamEventError::ProviderError {
+                status: None,
+                error,
+            } => MojenticError::ProviderError(error),
+            StreamEventError::RequestFailed(error) => error,
+            other => MojenticError::Stream(Box::new(other)),
+        }
+    }
+}
+
 /// Turns one provider stream line into zero or more events.
 ///
 /// A parser owns the provider's completion rules. It returns a terminal event

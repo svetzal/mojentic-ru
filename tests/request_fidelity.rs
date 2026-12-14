@@ -46,7 +46,7 @@ use mojentic::{
     error::Result,
     llm::{
         gateway::ReasoningEffort,
-        gateways::{OmlxConfig, OmlxGateway, OpenAIGateway},
+        gateways::{OmlxConfig, OmlxGateway},
         recovery::*,
         stream_events::StreamEvent,
         tools::{FunctionDescriptor, LlmTool, ToolDescriptor, ToolRunCtx},
@@ -108,8 +108,7 @@ impl ProviderKind {
             }),
             Self::OpenAi => Arc::new({
                 let transport = boundary::transport_for(url);
-                OpenAIGateway::with_api_key_and_base_url("contract-key", url)
-                    .with_transport(transport)
+                boundary::chat_completions_gateway("contract-key", url).with_transport(transport)
             }),
         }
     }
@@ -539,7 +538,7 @@ async fn artifact_cases_recovery_replays_bytes_and_real_attempt_identities() {
                     }
                     ProviderKind::OpenAi => {
                         recovery_cases(
-                            OpenAIGateway::with_api_key_and_base_url("contract-key", server.url())
+                            boundary::chat_completions_gateway("contract-key", server.url())
                                 .with_transport(server.transport()),
                             provider,
                             &mut server,
@@ -917,7 +916,7 @@ async fn artifact_cases_recovery_through_broker_and_session() {
                         .expect("gateway"),
                     ),
                     ProviderKind::OpenAi => Arc::new(
-                        OpenAIGateway::with_api_key_and_base_url("contract-key", server.url())
+                        boundary::chat_completions_gateway("contract-key", server.url())
                             .with_transport(server.transport())
                             .with_recovery(policy)
                             .expect("gateway"),

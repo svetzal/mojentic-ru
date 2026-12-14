@@ -233,6 +233,7 @@ mod tests {
             messages: vec![],
             temperature: Some(1.0),
             tools: None,
+            metadata: Default::default(),
         });
 
         store.store(event);
@@ -258,6 +259,7 @@ mod tests {
             messages: vec![],
             temperature: Some(1.0),
             tools: None,
+            metadata: Default::default(),
         });
 
         store.store(event);
@@ -276,6 +278,7 @@ mod tests {
             messages: vec![],
             temperature: Some(1.0),
             tools: None,
+            metadata: Default::default(),
         });
 
         store.store(event);
@@ -299,6 +302,7 @@ mod tests {
                 messages: vec![],
                 temperature: Some(1.0),
                 tools: None,
+                metadata: Default::default(),
             });
             store.store(event);
         }
@@ -320,6 +324,7 @@ mod tests {
             messages: vec![],
             temperature: Some(1.0),
             tools: None,
+            metadata: Default::default(),
         });
 
         store.store(event);

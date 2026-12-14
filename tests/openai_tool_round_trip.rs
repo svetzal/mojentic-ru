@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use mojentic::error::Result;
 use mojentic::llm::gateway::{CompletionConfig, LlmGateway};
-use mojentic::llm::gateways::{OmlxGateway, OpenAIGateway};
+use mojentic::llm::gateways::OmlxGateway;
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor};
 use mojentic::llm::{LlmBroker, LlmMessage};
 use serde_json::{json, Value};
@@ -138,7 +138,7 @@ async fn test_openai_tool_call_round_trip() {
         .create();
 
     let gateway = Arc::new(
-        OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport()),
     );
     // Use "gpt-4" which is known to support tools per the model registry.
@@ -187,7 +187,7 @@ async fn test_openai_tool_call_max_iterations_exceeded() {
         .create();
 
     let gateway = Arc::new(
-        OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+        boundary::chat_completions_gateway("test-key", server.url())
             .with_transport(server.transport()),
     );
     let broker = LlmBroker::new("gpt-4", gateway, None);
@@ -268,7 +268,7 @@ async fn assert_split_stream_tool_round_trip(omlx: bool) {
         Arc::new(OmlxGateway::with_host(server.url()).with_transport(server.transport()))
     } else {
         Arc::new(
-            OpenAIGateway::with_api_key_and_base_url("test-key", server.url())
+            boundary::chat_completions_gateway("test-key", server.url())
                 .with_transport(server.transport()),
         )
     };

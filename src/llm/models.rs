@@ -20,6 +20,30 @@ pub struct LlmToolCall {
     pub arguments: HashMap<String, serde_json::Value>,
 }
 
+/// A provider's own record of one assistant turn, kept to be sent back to it.
+///
+/// OpenAI's Responses API returns reasoning only in encrypted form, and loses it
+/// without an error when a later request does not repeat the output items. The
+/// items are opaque: keep them unchanged and in order.
+///
+/// `Debug` gives the number of items, never their content. Serialization is
+/// complete, so that saved history can be sent again.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct NativeItems {
+    /// The wire format of the items, for example `openai_responses`.
+    pub api: String,
+    /// The model that the request named.
+    pub model: String,
+    /// The provider's output items.
+    pub items: Vec<serde_json::Value>,
+}
+
+impl std::fmt::Debug for NativeItems {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "NativeItems({}, {} item(s))", self.api, self.items.len())
+    }
+}
+
 /// Message in LLM conversation
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LlmMessage {
@@ -34,6 +58,11 @@ pub struct LlmMessage {
     /// Native assistant reasoning, separate from visible content. Never inline as user text.
     #[serde(default, alias = "thinking", skip_serializing_if = "Option::is_none")]
     pub reasoning_content: Option<String>,
+    /// The provider's record of this assistant turn. A gateway for the same API
+    /// sends it in place of `content` and `tool_calls`, and every other gateway
+    /// ignores it. Clear it when you edit the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_items: Option<NativeItems>,
 }
 
 fn default_role() -> MessageRole {
@@ -67,6 +96,8 @@ pub struct LlmGatewayResponse<T = ()> {
     pub thinking: Option<String>,
     /// What the provider reported about how this response finished.
     pub evidence: ResponseEvidence,
+    /// The provider's record of this turn, to copy to the assistant message.
+    pub native_items: Option<NativeItems>,
 }
 
 impl LlmMessage {
@@ -78,6 +109,7 @@ impl LlmMessage {
             tool_calls: None,
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }
     }
 
@@ -89,6 +121,7 @@ impl LlmMessage {
             tool_calls: None,
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }
     }
 
@@ -100,6 +133,7 @@ impl LlmMessage {
             tool_calls: None,
             image_paths: None,
             reasoning_content: None,
+            native_items: None,
         }
     }
 

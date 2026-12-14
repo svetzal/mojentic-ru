@@ -1,0 +1,7 @@
+{
+  "model": "gpt-6.2-sol",
+  "store": false,
+  "max_output_tokens": 2000,
+  "input": "Say hello in five words.",
+  "stream": true
+}

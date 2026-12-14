@@ -1,6 +1,7 @@
 //! In-process HTTP fixtures. Matching is applied to the encoded public request;
 //! responses come from each suite's versioned contracts or captured wire fixtures.
 use async_trait::async_trait;
+use mojentic::llm::gateways::{OpenAIApi, OpenAIConfig, OpenAIGateway};
 use mojentic::llm::transport::HttpTransport;
 use serde_json::Value;
 use std::sync::{
@@ -21,6 +22,18 @@ pub fn transport_for(url: &str) -> Arc<dyn HttpTransport> {
         .get(&origin)
         .and_then(Weak::upgrade)
         .expect("registered in-process fixture")
+}
+/// An OpenAI gateway that uses the Chat Completions API, not the default.
+pub fn chat_completions_gateway(
+    api_key: impl Into<String>,
+    base_url: impl Into<String>,
+) -> OpenAIGateway {
+    OpenAIGateway::with_config(OpenAIConfig {
+        api_key: api_key.into(),
+        base_url: base_url.into(),
+        timeout: None,
+        api: OpenAIApi::ChatCompletions,
+    })
 }
 #[derive(Clone, Debug)]
 pub enum Matcher {

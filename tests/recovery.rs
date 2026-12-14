@@ -214,7 +214,7 @@ async fn public_503_success_all_adapters() {
     seed(omlx(&server.url()), Provider::Omlx, &mut server).await;
     let mut server = boundary::Fixture::new_async().await;
     seed(
-        OpenAIGateway::with_api_key_and_base_url("synthetic-secret", server.url())
+        boundary::chat_completions_gateway("synthetic-secret", server.url())
             .with_transport(server.transport()),
         Provider::OpenAi,
         &mut server,
@@ -266,7 +266,7 @@ async fn public_broker_recovery_never_reexecutes_tool() {
         .create_async()
         .await;
     let capture = Arc::new(Capture::default());
-    let gateway = OpenAIGateway::with_api_key_and_base_url("synthetic-secret", server.url())
+    let gateway = boundary::chat_completions_gateway("synthetic-secret", server.url())
         .with_transport(server.transport())
         .with_recovery(policy(2, &capture))
         .expect("gateway");
@@ -313,7 +313,7 @@ async fn bounded_errors_privacy_and_disabled() {
             .expect(sends as usize)
             .create_async()
             .await;
-        let gateway = OpenAIGateway::with_api_key_and_base_url("synthetic-secret", server.url())
+        let gateway = boundary::chat_completions_gateway("synthetic-secret", server.url())
             .with_transport(server.transport())
             .with_recovery(policy(attempts, &capture))
             .expect("gateway");
@@ -376,7 +376,7 @@ async fn retry_after_floors_dates_invalid_and_refusals() {
         let mut p = policy(2, &capture);
         p.timing = clock.clone();
         p.base_delay = Duration::from_secs(2);
-        let gateway = OpenAIGateway::with_api_key_and_base_url("synthetic-secret", server.url())
+        let gateway = boundary::chat_completions_gateway("synthetic-secret", server.url())
             .with_transport(server.transport())
             .with_recovery(p)
             .expect("gateway");
@@ -613,7 +613,7 @@ async fn partial_reasoning_content_and_tools_all_adapters_never_replay() {
         partial(omlx(&server.url), Provider::Omlx, &server, kind).await;
         let server = fixture(vec![(200, frame(Provider::OpenAi, kind), true, false)]).await;
         partial(
-            OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+            boundary::chat_completions_gateway("synthetic-secret", &server.url)
                 .with_transport(server.transport()),
             Provider::OpenAi,
             &server,
@@ -744,7 +744,7 @@ async fn cancellation_retains_received_semantics_and_closes_when_consumer_pauses
             Provider::Omlx => check(omlx(&server.url), provider, &server).await,
             Provider::OpenAi => {
                 check(
-                    OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+                    boundary::chat_completions_gateway("synthetic-secret", &server.url)
                         .with_transport(server.transport()),
                     provider,
                     &server,
@@ -864,7 +864,7 @@ async fn immutable_reasoning_tools_schema_and_sampling_all_adapters() {
         (200, response(Provider::OpenAi, "{\"ok\":true}").to_string(), false, false),
     ])
     .await;
-    let gateway = OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+    let gateway = boundary::chat_completions_gateway("synthetic-secret", &server.url)
         .with_transport(server.transport())
         .with_recovery(policy(2, &Arc::new(Capture::default())))
         .expect("gateway");
@@ -934,7 +934,7 @@ async fn no_newline_semantic_or_truncated_frames_never_replay() {
             )])
             .await;
             check(
-                OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+                boundary::chat_completions_gateway("synthetic-secret", &server.url)
                     .with_transport(server.transport()),
                 &server,
             )
@@ -995,7 +995,7 @@ async fn provider_response_category_codes_and_causes_all_adapters() {
     check(omlx(&server.url()), Provider::Omlx, &mut server).await;
     let mut server = boundary::Fixture::new_async().await;
     check(
-        OpenAIGateway::with_api_key_and_base_url("synthetic-secret", server.url())
+        boundary::chat_completions_gateway("synthetic-secret", server.url())
             .with_transport(server.transport()),
         Provider::OpenAi,
         &mut server,
@@ -1021,7 +1021,7 @@ async fn budgets_retry_after_and_exact_exponential_delays() {
         p.budget = budget;
         p.base_delay = Duration::from_secs(1);
         p.timing = clock.clone();
-        let gateway = OpenAIGateway::with_api_key_and_base_url("synthetic-secret", server.url())
+        let gateway = boundary::chat_completions_gateway("synthetic-secret", server.url())
             .with_transport(server.transport())
             .with_recovery(p)
             .expect("gateway");
@@ -1329,7 +1329,7 @@ async fn streaming_503_success_preserves_payload_and_accounting_all_adapters() {
     ])
     .await;
     check(
-        OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+        boundary::chat_completions_gateway("synthetic-secret", &server.url)
             .with_transport(server.transport()),
         &server,
     )
@@ -1410,7 +1410,7 @@ async fn native_history_tool_schema_combination_is_frozen_all_adapters() {
     ])
     .await;
     check(
-        OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+        boundary::chat_completions_gateway("synthetic-secret", &server.url)
             .with_transport(server.transport()),
         Provider::OpenAi,
         &server,
@@ -1506,7 +1506,7 @@ async fn permanent_and_bounded_errors_all_adapters() {
         check(omlx(&server.url), status, &server).await;
         let server = fixture(replies).await;
         check(
-            OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+            boundary::chat_completions_gateway("synthetic-secret", &server.url)
                 .with_transport(server.transport()),
             status,
             &server,
@@ -1599,7 +1599,7 @@ async fn absolute_deadline_refuses_retry_without_timing_out_initial_request() {
 async fn unsupported_reasoning_rejected_before_send_and_capabilities_truthful() {
     let mut server = boundary::Fixture::new_async().await;
     let mock = server.mock("POST", "/chat/completions").expect(0).create_async().await;
-    let gateway = OpenAIGateway::with_api_key_and_base_url("synthetic-secret", server.url())
+    let gateway = boundary::chat_completions_gateway("synthetic-secret", server.url())
         .with_transport(server.transport())
         .with_recovery(RecoveryPolicy::default())
         .expect("gateway");
@@ -1678,7 +1678,7 @@ async fn rfc850_century_is_resolved_before_weekday_and_floor_validation() {
     });
     let mut p = policy(2, &Arc::new(Capture::default()));
     p.timing = clock.clone();
-    let gateway = OpenAIGateway::with_api_key_and_base_url("synthetic-secret", server.url())
+    let gateway = boundary::chat_completions_gateway("synthetic-secret", server.url())
         .with_transport(server.transport())
         .with_recovery(p)
         .expect("gateway");
@@ -1755,7 +1755,7 @@ async fn uuid_shaped_credential_or_prompt_echo_is_omitted_from_safe_metadata() {
             .expect(1)
             .create_async()
             .await;
-        let gateway = OpenAIGateway::with_api_key_and_base_url(credential, server.url())
+        let gateway = boundary::chat_completions_gateway(credential, server.url())
             .with_transport(server.transport())
             .with_recovery(RecoveryPolicy::default())
             .expect("gateway");
@@ -1882,7 +1882,7 @@ async fn truncated_permanent_http_bodies_never_retry_all_public_completion_apis(
             check(omlx(&server.url), status, operation, &server).await;
             let server = fixture(replies).await;
             check(
-                OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+                boundary::chat_completions_gateway("synthetic-secret", &server.url)
                     .with_transport(server.transport()),
                 status,
                 operation,
@@ -1988,11 +1988,8 @@ async fn body_capture_failure_retains_observed_semantics_without_delivery_all_ad
                     Provider::Omlx => check(omlx(&server.url), operation, &server).await,
                     Provider::OpenAi => {
                         check(
-                            OpenAIGateway::with_api_key_and_base_url(
-                                "synthetic-secret",
-                                &server.url,
-                            )
-                            .with_transport(server.transport()),
+                            boundary::chat_completions_gateway("synthetic-secret", &server.url)
+                                .with_transport(server.transport()),
                             operation,
                             &server,
                         )
@@ -2116,7 +2113,7 @@ async fn cancellation_terminal_only_body_all_adapters_never_succeeds() {
             }
             Provider::OpenAi => {
                 cancelled_body(
-                    OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+                    boundary::chat_completions_gateway("synthetic-secret", &server.url)
                         .with_transport(server.transport()),
                     Operation::Streaming,
                     &server,
@@ -2161,11 +2158,8 @@ async fn cancellation_active_body_all_adapters_has_one_ordered_terminal_lifecycl
                     }
                     Provider::OpenAi => {
                         cancelled_body(
-                            OpenAIGateway::with_api_key_and_base_url(
-                                "synthetic-secret",
-                                &server.url,
-                            )
-                            .with_transport(server.transport()),
+                            boundary::chat_completions_gateway("synthetic-secret", &server.url)
+                                .with_transport(server.transport()),
                             operation,
                             &server,
                             &body,
@@ -2192,7 +2186,7 @@ macro_rules! adapter_case {
         match $provider {
             Provider::Ollama => $check({ let transport = boundary::transport_for(&($url)); OllamaGateway::with_host($url).with_transport(transport) }, $provider $(, $arg)*).await,
             Provider::Omlx => $check(omlx($url), $provider $(, $arg)*).await,
-            Provider::OpenAi => $check({ let transport = boundary::transport_for(&($url)); OpenAIGateway::with_api_key_and_base_url(
+            Provider::OpenAi => $check({ let transport = boundary::transport_for(&($url)); boundary::chat_completions_gateway(
                 "synthetic-secret", $url).with_transport(transport) }, $provider $(, $arg)*).await,
         }
     };
@@ -3375,7 +3369,7 @@ async fn recovery_metadata_unsupported_adapters_emit_no_ollama_telemetry() {
             Provider::Omlx => check(omlx(&server.url), &server).await,
             Provider::OpenAi => {
                 check(
-                    OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+                    boundary::chat_completions_gateway("synthetic-secret", &server.url)
                         .with_transport(server.transport()),
                     &server,
                 )
@@ -4212,10 +4206,16 @@ fn capability_contract_public_adapters_v1() {
     }
     // OpenAI and Ollama have identical values, but different endpoint evidence.
     check(
-        OpenAIGateway::with_api_key("contract-test")
+        boundary::chat_completions_gateway("contract-test", "http://unused.invalid")
             .with_recovery(RecoveryPolicy::default())
             .expect("openai"),
         "openai",
+    );
+    check(
+        OpenAIGateway::with_api_key("contract-test")
+            .with_recovery(RecoveryPolicy::default())
+            .expect("openai responses"),
+        "openai_responses",
     );
     check(
         OllamaGateway::new().with_recovery(RecoveryPolicy::default()).expect("ollama"),
@@ -4234,7 +4234,7 @@ async fn typed_errors_v1_session_length_proof() {
             .to_string();
     let server = fixture(vec![(200, body.clone(), false, false)]).await;
     let capture = Arc::new(Capture::default());
-    let gateway = OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+    let gateway = boundary::chat_completions_gateway("synthetic-secret", &server.url)
         .with_transport(server.transport())
         .with_recovery(policy(3, &capture))
         .expect("gateway");
@@ -4567,7 +4567,7 @@ async fn typed_errors_v1_invalid_policy_prevents_all_entrypoints() {
                     .err(),
                 Provider::Omlx => omlx(&server.url).with_recovery(policy).err(),
                 Provider::OpenAi => {
-                    OpenAIGateway::with_api_key_and_base_url("synthetic-secret", &server.url)
+                    boundary::chat_completions_gateway("synthetic-secret", &server.url)
                         .with_transport(server.transport())
                         .with_recovery(policy)
                         .err()

@@ -1,11 +1,15 @@
 use super::{engine::PrivateEvidence, *};
+use crate::error::MojenticError;
 use crate::llm::{
     gateway::StreamProgress,
     gateways::{
         ollama::{frame_progress_counts, ollama_evidence, ollama_stream_metrics},
         openai::openai_response_evidence,
+        openai_responses::{self, ResponseError},
+        openai_responses_stream::{read_line, ResponsesEvent},
     },
     models::{LlmGatewayResponse, LlmToolCall, ResponseEvidence},
+    stream_events::StreamEventError,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -57,18 +61,60 @@ fn tools(value: &Value, ollama: bool) -> Result<Vec<LlmToolCall>, PrivateEvidenc
         })
         .collect()
 }
+/// How the responses to one request are encoded.
+#[derive(Clone)]
+pub(super) enum Encoding {
+    /// Ollama's chat API, or an OpenAI-compatible Chat Completions API.
+    Chat(Provider),
+    /// OpenAI's Responses API, with the model that the request names.
+    Responses(String),
+}
 pub(super) fn decode(
-    provider: Provider,
+    encoding: &Encoding,
     bytes: &[u8],
     structured: bool,
 ) -> Result<LlmGatewayResponse<Value>, PrivateEvidence> {
-    decode_response(provider, bytes, structured, true)
+    match encoding {
+        Encoding::Chat(provider) => decode_response(*provider, bytes, structured, true),
+        Encoding::Responses(model) => decode_responses_api(model, bytes, structured),
+    }
+}
+fn decode_responses_api(
+    model: &str,
+    bytes: &[u8],
+    structured: bool,
+) -> Result<LlmGatewayResponse<Value>, PrivateEvidence> {
+    let body = serde_json::from_slice(bytes).map_err(PrivateEvidence::from_error)?;
+    let response = openai_responses::parse(body, model).map_err(|error| match error {
+        ResponseError::Provider(error) => provider_error(error),
+        ResponseError::Invalid(reason) => invalid(reason),
+    })?;
+    let finish = response.evidence.finish_reason.as_deref();
+    if finish == Some("length") {
+        return Err(PrivateEvidence::from_error(CompletionDecodeError::Length));
+    }
+    if structured {
+        return openai_responses::decode_object(response).map_err(PrivateEvidence::from_error);
+    }
+    Ok(response)
+}
+fn provider_error(error: Value) -> PrivateEvidence {
+    PrivateEvidence::new(serde_json::json!({"error": error}).to_string().into_bytes())
 }
 /// Account for already received semantics before capture or terminal validation.
 /// Length failure must not erase observations or turn them into delivered output.
-pub(super) fn observe_response(provider: Provider, bytes: &[u8], progress: &mut SemanticProgress) {
-    if let Ok(response) = decode_response(provider, bytes, false, false) {
-        response_progress(&response, progress);
+pub(super) fn observe_response(encoding: &Encoding, bytes: &[u8], progress: &mut SemanticProgress) {
+    match encoding {
+        Encoding::Chat(provider) => {
+            if let Ok(response) = decode_response(*provider, bytes, false, false) {
+                response_progress(&response, progress);
+            }
+        }
+        Encoding::Responses(_) => {
+            if let Ok(response) = serde_json::from_slice(bytes) {
+                openai_responses::observe(&response, progress);
+            }
+        }
     }
 }
 fn decode_response(
@@ -131,6 +177,7 @@ fn decode_response(
         thinking,
         tool_calls,
         evidence,
+        native_items: None,
     })
 }
 pub(super) fn response_progress<T>(
@@ -161,10 +208,100 @@ struct Tool {
     name: String,
     arguments: String,
 }
-pub(super) struct Frames {
+/// Reads the stream of one attempt.
+pub(super) enum Frames {
+    Chat(ChatFrames),
+    Responses(ResponsesFrames),
+}
+impl Frames {
+    pub fn new(encoding: &Encoding) -> Self {
+        match encoding {
+            Encoding::Chat(provider) => Self::Chat(ChatFrames::new(*provider)),
+            Encoding::Responses(model) => Self::Responses(ResponsesFrames {
+                model: model.clone(),
+                response: None,
+            }),
+        }
+    }
+    pub fn terminal(&self) -> bool {
+        match self {
+            Self::Chat(frames) => frames.terminal,
+            Self::Responses(frames) => frames.response.is_some(),
+        }
+    }
+    pub fn parse(
+        &mut self,
+        line: &[u8],
+        progress: &mut SemanticProgress,
+        identity: Option<&Identity>,
+    ) -> (Vec<RecoveryStreamEvent>, Result<(), PrivateEvidence>) {
+        match self {
+            Self::Chat(frames) => frames.parse(line, progress, identity),
+            Self::Responses(frames) => match frames.parse(line, progress) {
+                Ok(event) => (event.into_iter().collect(), Ok(())),
+                Err(error) => (vec![], Err(error)),
+            },
+        }
+    }
+    pub fn response(self) -> Result<LlmGatewayResponse, PrivateEvidence> {
+        match self {
+            Self::Chat(frames) => frames.response(),
+            Self::Responses(frames) => {
+                frames.response.ok_or_else(|| invalid("stream is incomplete"))
+            }
+        }
+    }
+}
+pub(super) struct ResponsesFrames {
+    model: String,
+    /// Set by the terminal event, which is the only source of tool calls.
+    response: Option<LlmGatewayResponse>,
+}
+impl ResponsesFrames {
+    fn parse(
+        &mut self,
+        line: &[u8],
+        progress: &mut SemanticProgress,
+    ) -> Result<Option<RecoveryStreamEvent>, PrivateEvidence> {
+        let line = std::str::from_utf8(line).map_err(PrivateEvidence::from_error)?;
+        if self.response.is_some() {
+            return Ok(None);
+        }
+        match read_line(line, &self.model) {
+            Some(ResponsesEvent::Text(text)) => {
+                progress.content_bytes = progress.content_bytes.saturating_add(text.len() as u64);
+                Ok(Some(RecoveryStreamEvent::Content(text)))
+            }
+            Some(ResponsesEvent::Arguments(event)) => {
+                progress.tool_fragments = progress.tool_fragments.saturating_add(1);
+                Ok(Some(RecoveryStreamEvent::ToolFragment(event)))
+            }
+            Some(ResponsesEvent::Finished(response)) => {
+                progress.completed_tool_calls = response.tool_calls.len() as u64;
+                self.response = Some(*response);
+                Ok(None)
+            }
+            Some(ResponsesEvent::Failed(error)) => Err(match error {
+                StreamEventError::ProviderError { error, .. } => provider_error(error),
+                StreamEventError::IncompleteCompletion(evidence)
+                    if evidence.finish_reason.as_deref() == Some("length") =>
+                {
+                    PrivateEvidence::from_error(CompletionDecodeError::Length)
+                }
+                error => PrivateEvidence::from_error(MojenticError::from(error)),
+            }),
+            Some(ResponsesEvent::CallDone) => {
+                progress.completed_tool_calls = progress.completed_tool_calls.saturating_add(1);
+                Ok(None)
+            }
+            None => Ok(None),
+        }
+    }
+}
+pub(super) struct ChatFrames {
     provider: Provider,
     frame_index: usize,
-    pub terminal: bool,
+    terminal: bool,
     finish: Option<String>,
     content: String,
     reasoning: String,
@@ -172,8 +309,8 @@ pub(super) struct Frames {
     ollama_tools: Vec<LlmToolCall>,
     evidence: ResponseEvidence,
 }
-impl Frames {
-    pub fn new(provider: Provider) -> Self {
+impl ChatFrames {
+    fn new(provider: Provider) -> Self {
         Self {
             provider,
             frame_index: 0,
@@ -186,7 +323,7 @@ impl Frames {
             evidence: ResponseEvidence::default(),
         }
     }
-    pub fn parse(
+    fn parse(
         &mut self,
         line: &[u8],
         progress: &mut SemanticProgress,
@@ -393,7 +530,7 @@ impl Frames {
         let calls: Vec<_> = self.tools.values().map(|t| serde_json::json!({"id":t.id,"function":{"name":t.name,"arguments":t.arguments}})).collect();
         tools(&Value::Array(calls), false)
     }
-    pub fn response(&self) -> Result<LlmGatewayResponse, PrivateEvidence> {
+    fn response(&self) -> Result<LlmGatewayResponse, PrivateEvidence> {
         if !self.terminal {
             return Err(invalid("stream is incomplete"));
         }
@@ -403,6 +540,7 @@ impl Frames {
             tool_calls: self.build_tools()?,
             evidence: self.evidence.clone(),
             object: None,
+            native_items: None,
         })
     }
 }
