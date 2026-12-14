@@ -44,7 +44,7 @@ level or omission instead. Named values are never collapsed to true. Provider
 or model validation may reject an unsupported name when no profile is supplied.
 Ordinary, streaming, and structured output share the same mapping.
 
-OpenAI gets the effort you set, for every model: Disabled sends `none`, and Low,
+OpenAI gets the effort you set, for every model and on both APIs: Disabled sends `none`, and Low,
 Medium, High and XHigh send their own names. OpenAI rejects a value that the model
 does not support, and that HTTP 400 is the error. Enabled, a reasoning profile and
 messages that carry `reasoning_content` have no OpenAI equivalent. Each one fails
@@ -52,7 +52,7 @@ before a request is sent.
 
 ## Preserve completed reasoning
 
-LlmMessage now carries optional reasoning_content separately from content. The
+LlmMessage carries optional reasoning_content separately from content. The
 Ollama gateway sends it as assistant thinking; oMLX sends assistant
 reasoning_content. Existing JSON without this field remains readable, and an
 incoming thinking field is accepted as an alias. Constructors initialize it to
@@ -75,7 +75,13 @@ take precedence. Disabling retention does not disable reasoning generation.
 Manually supplied message history belongs to the caller: the two local gateways
 serialize native assistant reasoning already present even when automatic broker
 retention is off. Callers that manage their own loop must retain responses
-explicitly. ChatSession's convenience text-only history API is unchanged.
+explicitly. With these gateways, ChatSession keeps only the text of each answer.
+
+OpenAI has no readable reasoning to preserve. Its Responses API returns encrypted
+items in `native_items`, and the broker always sends them back inside a tool loop.
+There, `preserve_reasoning` controls only whether ChatSession keeps them for later
+user turns. Chat Completions has no equivalent, and rejects `preserve_reasoning`
+before the request. See [OpenAI Gateway](openai.md#reasoning-between-requests).
 
 A failed or cancelled stream is not a completed assistant turn. This feature
 does not fabricate a closing think block, continue a partial response, or convert

@@ -6,25 +6,25 @@ unset (`None`), so your model and server settings apply. Setting zero temperatur
 requests zero; it does not mean “use the default”. `top_p` and `top_k` remain
 optional. Provider support determines which controls can be sent.
 
-| Config control | Ollama | OpenAI | oMLX |
-| --- | --- | --- | --- |
-| `temperature` | `options.temperature` | `temperature`, adapted to model restrictions | `temperature` |
-| `num_ctx` | `options.num_ctx` | omitted | omitted |
-| `max_tokens` | `options.num_predict` | `max_tokens`, or `max_completion_tokens` for registry reasoning models | `max_tokens` |
-| `top_p` | `options.top_p` | `top_p` | `top_p` |
-| `top_k` | `options.top_k` | omitted | `top_k` |
+| Config control | Ollama | OpenAI Responses | OpenAI Chat Completions | oMLX |
+| --- | --- | --- | --- | --- |
+| `temperature` | `options.temperature` | `temperature` | `temperature`, adapted to model restrictions | `temperature` |
+| `num_ctx` | `options.num_ctx` | omitted | omitted | omitted |
+| `max_tokens` | `options.num_predict` | `max_output_tokens` | `max_tokens`, or `max_completion_tokens` for registry reasoning models | `max_tokens` |
+| `top_p` | `options.top_p` | `top_p` | `top_p` | `top_p` |
+| `top_k` | `options.top_k` | omitted | omitted | `top_k` |
 
 Every supported field in this table is omitted when unset. There is no separate
 `num_predict` config field and no negative sentinel. Use `max_tokens: None` to
 leave the output limit to the provider. oMLX does not require `max_tokens`.
 Explicit zero limits are forwarded; the provider decides whether to accept them.
 
-OpenAI models with a single allowed temperature rewrite an explicit temperature
-to that allowed value. Models that accept no temperature omit it. An unset
-value remains absent in both cases. Reasoning effort on a non-reasoning model
-is omitted with a warning. Named native reasoning mappings, explicit profile
-validation, and restrictions on boolean enablement and reasoning history are
-unchanged. See [reasoning controls](reasoning_effort.md).
+On Chat Completions, registered OpenAI models with a single allowed temperature
+rewrite an explicit temperature to that allowed value. Models that accept no
+temperature omit it. An unset value remains absent in both cases. On Responses,
+the temperature is sent as you set it. Reasoning effort is sent for every model on
+both APIs. See [reasoning controls](reasoning_effort.md) and
+[OpenAI Gateway](openai.md).
 
 ## Migrating from 2.1
 
@@ -82,8 +82,9 @@ of older numeric trace events remain supported.
 [Ollama chat](https://docs.ollama.com/api/chat) accepts runtime options;
 [its parameter reference](https://docs.ollama.com/modelfile#valid-parameters-and-values)
 describes `num_ctx`, `num_predict` and sampling controls.
-[OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
-documents the optional token-limit and sampling fields, including reasoning-token
+[OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
+and [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+document the optional token-limit and sampling fields, including reasoning-token
 accounting for `max_completion_tokens`.
 [oMLX's API implementation](https://github.com/jundot/omlx/blob/53ab0e66d75fe46e3cfa7ed7a7762d3bbcf21e9c/omlx/server.py)
 is the pinned provider source reference; omission behavior follows the coordinated

@@ -17,7 +17,7 @@ The Rust port of Mojentic follows Rust's core principles:
 ### Layer 1: LLM Integration
 
 - **LLM Broker**: Type-safe interface for LLM interactions
-- **Multiple Gateways**: Support for Ollama (OpenAI and Anthropic planned)
+- **Multiple Gateways**: Support for OpenAI, Ollama and oMLX
 - **Tool Calling**: Recursive tool execution with strongly-typed arguments
 - **Structured Output**: Schema-based JSON parsing with serde
 - **Message History**: Conversation context management

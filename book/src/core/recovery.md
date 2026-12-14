@@ -102,9 +102,10 @@ and must apply their credential/payload policy.
 
 | Adapter | Remote request cancellation | Remote request status | Idempotency |
 | --- | --- | --- | --- |
-| Ollama | Unsupported by this adapter | Unsupported by this adapter | Unknown; no invented header |
+| Ollama | Unsupported by this adapter | Unsupported by this adapter | Unsupported; no invented header |
 | oMLX | Unsupported by this adapter | Unsupported by this adapter | Unknown; no invented header |
-| OpenAI chat completions | Unsupported by this adapter | Unsupported for active requests | Unknown; no invented header |
+| OpenAI Responses | Unsupported by this adapter | Unsupported for active requests | Unsupported; no invented header |
+| OpenAI Chat Completions | Unsupported by this adapter | Unsupported for active requests | Unsupported; no invented header |
 
 Model unload/list operations are aggregate model operations, not termination
 proof for this request. Logical/attempt UUIDs are correlation IDs only.
@@ -186,6 +187,7 @@ admission policy, and do not issue status/cancel calls or idempotency headers.
 | --- | --- | --- | --- | --- | --- |
 | Ollama `POST /api/chat` | Supported | Unsupported | Unsupported | Unsupported | Unknown |
 | oMLX `POST /v1/chat/completions` | Unknown | Unsupported | Unsupported | Unknown | Unknown |
+| OpenAI `POST /v1/responses` | Supported | Unsupported | Unsupported | Unsupported | Unknown |
 | OpenAI `POST /v1/chat/completions` | Supported | Unsupported | Unsupported | Unsupported | Unknown |
 
 The shared `recovery-capabilities-v1` declarations retain their original
@@ -197,7 +199,19 @@ has no remote cancellation, active-request status or deduplicated resend facilit
 describes interrupted/cancelled streams, while its
 [Chat Completions operations](https://developers.openai.com/api/reference/resources/chat/subresources/completions)
 provide no remote cancel or idempotent replay facility for this POST. Stored
-completion retrieval is not an active-request status facility. The pinned
+completion retrieval is not an active-request status facility.
+
+The OpenAI Responses declarations were inspected on 2026-12-14. The
+[background guide](https://developers.openai.com/api/docs/guides/background) says to
+close the connection to cancel a synchronous response, which is the only kind the
+gateway creates. [Cancel](https://developers.openai.com/api/reference/resources/responses/methods/cancel)
+accepts only background responses.
+[Retrieve](https://developers.openai.com/api/reference/resources/responses/methods/retrieve)
+needs the ID of a stored or background response, and the gateway sends `store: false`.
+The [create reference](https://developers.openai.com/api/reference/resources/responses/methods/create)
+describes no idempotency key.
+
+The pinned
 [oMLX endpoint inventory](https://github.com/jundot/omlx/blob/53ab0e66d75fe46e3cfa7ed7a7762d3bbcf21e9c/README.md#api-compatibility)
 does not document local cancellation or deduplication semantics sufficiently;
 OpenAI compatibility alone does not establish them. Its inventory has no chat
@@ -205,7 +219,7 @@ request cancel or status operation. Unsupported declarations describe these
 inspected endpoint documents; they do not assert a product-wide impossibility.
 
 Local HTTP cancellation never proves that one exact remote attempt terminated.
-All three adapters therefore retain `Unknown` for exact-attempt termination.
+All adapters therefore retain `Unknown` for exact-attempt termination.
 Local ambiguous retries still need explicit admission under the existing rules.
 The `anthropic` feature flag does not provide a recovery adapter.
 

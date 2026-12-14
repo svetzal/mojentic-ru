@@ -25,6 +25,7 @@ async fn main() -> mojentic::Result<()> {
 
 ## Gateways
 
+- OpenAI: hosted models. See [OpenAI Gateway](core/openai.md).
 - Ollama: local models for fast iteration.
 - oMLX: local models on Apple Silicon. See [oMLX Gateway](core/omlx.md).
 - HTTP-based gateways: add your own by implementing the `Gateway` trait.
@@ -38,7 +39,7 @@ Use typed schemas to parse the model output into structs. See [Structured Output
 `CompletionConfig.response_format` asks the provider for a response format. The
 OpenAI and Ollama gateways send it in streaming and non-streaming requests alike.
 
-| `response_format` | OpenAI request | Ollama request |
+| `response_format` | OpenAI Chat Completions request | Ollama request |
 | ----------------- | -------------- | -------------- |
 | `None` | unchanged | unchanged |
 | `Some(ResponseFormat::Text)` | `response_format: {"type": "text"}` | no `format` field |
@@ -60,6 +61,9 @@ let config = CompletionConfig {
 };
 let mut stream = broker.generate_stream(&messages, None, Some(config), None);
 ```
+
+OpenAI's Responses API gets the same formats in `text.format`, where a schema is
+`{"type": "json_schema", "name": "response", "schema": s, "strict": false}`.
 
 The format records what you asked for. It does not prove that the provider
 enforced it. Parse and validate the streamed content before you use it.
@@ -83,7 +87,7 @@ let config = CompletionConfig {
 - **temperature** (`Option<f32>`): Sampling temperature; default `None` uses provider settings.
 - **num_ctx** (`Option<usize>`): Ollama context size; default `None` uses model/server settings.
 - **max_tokens** (`Option<usize>`): The only output limit; default `None` sends no limit.
-- **reasoning_effort** (`Option<ReasoningEffort>`): Extended thinking level — `Low`, `Medium`, `High`, or `None`. Default: None
+- **reasoning_effort** (`Option<ReasoningEffort>`): How much the model reasons. Default `None` uses the provider's default.
 
 ### Reasoning Effort
 
@@ -106,8 +110,8 @@ let config = CompletionConfig {
 };
 ```
 
-- **Ollama**: Maps to `think: true` parameter for extended thinking. The model's reasoning trace is available in `LlmGatewayResponse.thinking`.
-- **OpenAI**: Maps to `reasoning_effort` API parameter for reasoning models (o1, o3 series). Ignored with a warning for non-reasoning models.
+- **Ollama**: Maps to the `think` parameter. The model's reasoning trace is available in `LlmGatewayResponse.thinking`.
+- **OpenAI**: Sent for every model. A model that does not support the value returns HTTP 400. See [OpenAI Gateway](core/openai.md).
 
 For full details, see [Reasoning Effort Control](core/reasoning_effort.md).
 

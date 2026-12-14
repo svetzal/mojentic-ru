@@ -119,6 +119,7 @@ impl LlmMessage {
             content: Some(content.into()),
             tool_calls: None,
             image_paths: Some(vec![image_path.into()]),
+            ..Self::user("")
         }
     }
 

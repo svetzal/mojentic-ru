@@ -82,8 +82,12 @@ holds what the provider reported about the response:
 | ----- | ------ | ------------------------------------ |
 | `usage` | Token usage in the provider's own shape | `None` |
 | `provider_model` | Model name the provider reported | `None` |
-| `finish_reason` | OpenAI `finish_reason`, Ollama `done_reason` | `None` |
-| `metadata` | Other reported facts (OpenAI `id`, `created`, `system_fingerprint`, `service_tier`; Ollama `created_at` and durations) | empty |
+| `finish_reason` | OpenAI Chat Completions `finish_reason`, Ollama `done_reason`. For OpenAI Responses, see [Finish reasons](../core/openai.md#finish-reasons) | `None` |
+| `metadata` | Other reported facts (OpenAI Chat Completions `id`, `created`, `system_fingerprint`, `service_tier`; OpenAI Responses `id`, `status`, `incomplete_details`, `refusal`, `input_transformations`; Ollama `created_at` and durations) | empty |
+
+With the OpenAI gateway, the metadata of the call event and of the response event also
+has `api`, which is `responses` or `chat_completions`. Encrypted reasoning is never in
+an event.
 
 The event's `model` field stays the model you configured on the broker. When
 the event is serialized, the evidence becomes the flat fields `usage`,
@@ -95,7 +99,8 @@ does not trace provider evidence.
 
 Mojentic does not estimate usage from text length or a tokenizer. If the
 provider does not report usage, `usage` stays `None`. OpenAI usage is the
-response's `usage` object, unchanged. Ollama reports no `usage` object, so its
+response's `usage` object, unchanged: `input_tokens` and `output_tokens` on Responses,
+`prompt_tokens` and `completion_tokens` on Chat Completions. Ollama reports no `usage` object, so its
 usage is `{"prompt_eval_count": ..., "eval_count": ...}`, holding only the
 counts Ollama reported, under Ollama's names.
 

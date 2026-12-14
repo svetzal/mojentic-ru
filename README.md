@@ -10,7 +10,7 @@ Mojentic provides a clean abstraction over multiple LLM providers with tool supp
 
 ## 🚀 Features
 
-- **🔌 Multi-Provider Support**: OpenAI and Ollama gateways
+- **🔌 Multi-Provider Support**: OpenAI, Ollama and oMLX gateways
 - **🔒 Type-Safe**: Leverages Rust's type system for safe LLM interactions
 - **⚡ Async-First**: Built on Tokio for efficient async operations
 - **🛠️ Tool System**: Extensible tool calling with automatic recursive execution
@@ -18,7 +18,7 @@ Mojentic provides a clean abstraction over multiple LLM providers with tool supp
 - **🌊 Streaming**: Async streaming with `Pin<Box<dyn Stream>>`
 - **🔍 Tracer System**: Complete observability for debugging and monitoring
 - **🤖 Agent System**: Event-driven multi-agent coordination with ReAct pattern
-- **📦 24 Examples**: Comprehensive examples demonstrating all features
+- **📦 29 Examples**: Comprehensive examples demonstrating all features
 
 ## 📦 Installation
 
@@ -60,6 +60,22 @@ async fn main() -> Result<()> {
 }
 ```
 
+For OpenAI, set `OPENAI_API_KEY` and use `OpenAIGateway`. It sends completions to
+the Responses API. If `OPENAI_API_ENDPOINT` points to a compatible server that has only
+Chat Completions, select that API:
+
+```rust
+use mojentic::llm::gateways::{OpenAIApi, OpenAIConfig, OpenAIGateway};
+
+let gateway = OpenAIGateway::with_config(OpenAIConfig {
+    api: OpenAIApi::ChatCompletions,
+    ..Default::default()
+});
+```
+
+See the OpenAI Gateway page in the user guide, and the
+[CHANGELOG](CHANGELOG.md) for the steps to move from 3.x.
+
 ## 📚 Documentation
 
 - **User Guide**: [mdBook documentation](https://svetzal.github.io/mojentic-ru/)
@@ -84,7 +100,7 @@ Mojentic is structured in three layers:
 
 - `LlmBroker` - Main interface for LLM interactions
 - `LlmGateway` trait - Abstract interface for LLM providers
-- `OllamaGateway` / `OpenAiGateway` - Provider implementations
+- `OllamaGateway` / `OpenAIGateway` / `OmlxGateway` - Provider implementations
 - `ChatSession` - Conversational session management
 - `TokenizerGateway` - Token counting with tiktoken-rs
 - `EmbeddingsGateway` - Vector embeddings

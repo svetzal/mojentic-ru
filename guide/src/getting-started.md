@@ -283,7 +283,7 @@ Configure via environment variables:
 export OLLAMA_HOST=http://localhost:11434
 export OLLAMA_TIMEOUT=300000  # 5 minutes in ms
 
-# OpenAI (planned)
+# OpenAI
 export OPENAI_API_KEY=your-api-key
 ```
 

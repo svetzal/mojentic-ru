@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes and migration
+
+1. **`OpenAIGateway` sends completions to the OpenAI Responses API** (`/responses`).
+   OpenAI's newer reasoning models accept function tools only there. **If
+   `OPENAI_API_ENDPOINT` or `base_url` points to another OpenAI-compatible server, set
+   `api: OpenAIApi::ChatCompletions` on `OpenAIConfig`.** The gateway then sends the
+   same requests as 3.x, except for the reasoning changes below. The endpoint and the
+   model name never select the API. For OpenAI itself, on the Responses API:
+   - `usage` has `input_tokens` and `output_tokens` in place of `prompt_tokens` and
+     `completion_tokens`.
+   - `temperature`, `top_p` and `max_tokens` (as `max_output_tokens`) are sent for every
+     model. Some models reject `temperature`, and the HTTP 400 is the error. Remove the
+     setting for those models.
+   - Each request sets `store: false`.
+   - `LlmBroker`'s `generate`, `generate_stream` and `generate_object` return
+     `MojenticError::IncompleteCompletion` for a truncated or refused response.
+2. **Reasoning effort is sent as you set it, on both OpenAI APIs.** `Disabled` sends
+   `none`. 3.x did not send it. `Low`, `Medium`, `High` and `XHigh` are sent for every
+   model. 3.x dropped them with a warning for a model that it did not know as a
+   reasoning model. Remove the setting for a model that does not support it. `Enabled`
+   still fails before the request. A `reasoning_profile`, and messages that carry
+   `reasoning_content`, now fail there too.
+3. **The OpenAI model registry does not guess from a model's name.**
+   `OpenAIModelRegistry::register_pattern` is removed. On Chat Completions, an
+   unregistered model gets `max_tokens`, also when its name contains `o1`, `o3`, `o4` or
+   `gpt-5`.
+4. **Public types have new fields and variants.** Code that builds a struct with every
+   field, or matches an enum without a wildcard, must change:
+   - `OpenAIConfig` has `api`. Add `..Default::default()` to the literal.
+   - `LlmMessage` and `LlmGatewayResponse` have `native_items`. Set it to `None`, or use
+     the `LlmMessage` constructors and `..Default::default()`.
+   - `LlmCallTracerEvent` has `metadata`.
+   - `MojenticError` has `IncompleteCompletion`, `ProviderError` and `Stream`.
+     `StreamChunk` has `Completed`.
+
+### Added
+
+- `OpenAIApi`, which selects the Responses API (the default) or Chat Completions.
+  `LlmGateway::openai_api` reports the selection, and is `None` for other gateways.
+- `native_items` on `LlmMessage` and `LlmGatewayResponse` (`NativeItems`): the
+  provider's own record of an assistant turn, with its encrypted reasoning. The broker
+  always sends it back inside a tool loop, because without it the model loses its
+  reasoning and the API does not report that. If you edit an assistant message, set its
+  `native_items` to `None`.
+- `ChatSession` accepts `preserve_reasoning: true` with the Responses API, and then
+  keeps the whole turn, with its tool calls and results, for later user turns.
+- Response metadata reports reasoning that the API did not use, under
+  `input_transformations`, and the gateway logs a warning.
+- Retained reasoning without `encrypted_content` fails before the request with
+  `MojenticError::ConfigError`.
+- Trace events for LLM calls and responses record the OpenAI API in `metadata`, under
+  `api`. `TracerSystem::record_llm_call_with_metadata` records a call with metadata.
+- Recovery and its capability declarations for the Responses API.
+- An OpenAI Gateway page in the user guide, and the live example
+  `openai_responses_tools`.
+
 ### Changed
 
 - `tracing-subscriber` is now a dev-dependency used only by the examples. The
@@ -22,6 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ChatSession` no longer starts a trimmed history with a tool result whose call was
+  removed. Providers reject such a history.
 - Two broken rustdoc references (`RealtimeVoiceBroker::connect` link and an
   unescaped `Arc<dyn LlmTool>`) now render; `cargo doc` is warning-free.
 - The packaged-consumer verifier compares resolved paths, so it also passes

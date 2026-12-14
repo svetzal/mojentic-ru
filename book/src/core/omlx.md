@@ -4,8 +4,8 @@
 `OmlxGateway` connects Mojentic to it.
 
 oMLX uses the OpenAI chat completions protocol, but do not use
-`OpenAIGateway` for it. The OpenAI gateway changes requests for model names
-that it does not know, it drops the reasoning trace, and it splits embedding
+`OpenAIGateway` for it. The OpenAI gateway sends completions to
+`/responses` by default, it drops the reasoning trace, and it splits embedding
 input with the OpenAI tokenizer. `OmlxGateway` sends your settings as you set
 them.
 
@@ -77,7 +77,7 @@ The gateway sends these `CompletionConfig` fields to oMLX:
 | `max_tokens` | `max_tokens`, only when set. Never `max_completion_tokens` |
 | `top_p`, `top_k` | `top_p`, `top_k`, when set |
 | `reasoning_effort` | `reasoning_effort` or `enable_thinking`, when set. See below |
-| `response_format` | `response_format`, the same as the OpenAI gateway |
+| `response_format` | `response_format`, the same as OpenAI Chat Completions |
 
 The gateway does not send `num_ctx` or `num_predict`. oMLX sets the context
 length for each model.
@@ -148,7 +148,7 @@ oMLX starts each stream with a keep-alive frame whose `model` is
 these frames before it parses the stream, so `keepalive` never shows as the
 provider model.
 
-`generate_stream_events` uses the OpenAI completion rules. It asks for usage
+`generate_stream_events` uses the OpenAI Chat Completions rules. It asks for usage
 with `stream_options.include_usage`. A clean finish needs the finish reason
 `stop` and the `data: [DONE]` marker. See
 [Streaming](streaming.md#single-turn-streaming-with-terminal-completion-evidence).

@@ -2,9 +2,9 @@
 
 ## Overview
 
-The OpenAI Model Registry is a centralized system for managing model-specific configurations, capabilities, and parameter requirements for OpenAI models. It provides a compile-time type-safe registry that informs the gateway about which parameters and features each model supports.
+The OpenAI Model Registry is a centralized system for managing model-specific configurations, capabilities, and parameter requirements for OpenAI models. The OpenAI gateway uses it for two things: to choose parameters on the Chat Completions API, and to look up context windows. On the Responses API, which is the default, the gateway sends your settings for every model and does not use the registry for completions. See [OpenAI Gateway](openai.md).
 
-This registry is essential for:
+Use the registry for:
 - Determining which models support tools, streaming, or vision capabilities
 - Selecting the correct token limit parameter (`max_tokens` vs `max_completion_tokens`)
 - Understanding temperature support for reasoning models
@@ -84,7 +84,7 @@ The `ModelCapabilities` struct defines what each model can do. Here are all the 
 - `supports_completions_api: bool` - Supports `/v1/completions` endpoint
 - `supports_responses_api: bool` - Supports `/v1/responses` endpoint
 
-Note: The OpenAI gateway currently only calls the Chat API. These flags are informational and available for future gateway enhancements.
+Note: These flags are informational. `OpenAIConfig.api` selects the API, and the gateway never selects it from the model.
 
 ## API Endpoint Categories
 
@@ -306,11 +306,9 @@ The OpenAI Model Registry provides:
 - A global registry for convenience
 - Custom registries for specialized use cases
 
-By consulting the registry, the OpenAI gateway ensures it uses the correct parameters and features for each model, providing a robust and maintainable integration layer.
+### Caller intent
 
-### Caller intent in 3.0
-
-The registry only adapts controls the caller selected. An unset temperature or
+On Chat Completions, the registry only adapts controls the caller selected. An unset temperature or
 output limit stays absent. For a model with one allowed temperature, an explicit
 selection is rewritten to that value; for a model accepting none, it is omitted.
 Reasoning effort does not use the registry. It is sent for every model, and the

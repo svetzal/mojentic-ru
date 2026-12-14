@@ -151,6 +151,39 @@ println!(); // Newline after streaming completes
 
 The `send_stream()` method works just like `send()` for conversation management — it adds the user message to history before streaming, and records the full assembled response after the stream is consumed. Tools are handled transparently through the broker's recursive streaming.
 
+## OpenAI reasoning across turns
+
+With OpenAI's Responses API, a session can also keep the model's encrypted reasoning
+for later user turns:
+
+```rust
+use mojentic::llm::gateway::CompletionConfig;
+
+let mut session = ChatSession::builder(broker)
+    .completion_config(CompletionConfig {
+        preserve_reasoning: true,
+        ..Default::default()
+    })
+    .build();
+```
+
+The session then keeps every message of the turn, with its tool calls and tool
+results. Without the setting, the history is the question and the answer.
+
+Reasoning is tied to everything before it. The API discards the reasoning that follows
+a change in the history:
+
+- The session removes its oldest messages to stay in `max_context`. All reasoning that
+  it still holds is then lost. Set `max_context` high enough for the conversation.
+- You change the system prompt or edit a message. If you edit an assistant message,
+  also set its `native_items` to `None`.
+
+The conversation continues without an error. The response metadata reports the loss
+under `input_transformations`, and the gateway logs a warning.
+
+The session's token count does not include encrypted reasoning, because a local
+tokenizer cannot count it. The provider's `usage` does.
+
 ## Summary
 
 In this tutorial, we've learned how to:

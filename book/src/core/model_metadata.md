@@ -34,8 +34,8 @@ and invalid advertised windows return the existing gateway errors.
 | Ollama | `POST /api/show` with `{"model": model}`, configured host, headers and timeout | `model_info.<architecture>.context_length`, or `parameters.num_ctx` when the model advertises no `context_length` |
 | OpenAI | Exact entry in the bundled model registry; no HTTP request | `registry` |
 
-OpenAI's completion capability inference for unknown model names is unchanged;
-metadata never uses that inference to guess a context window. Third-party
+The registry has exact names only, so an unregistered OpenAI model has no window.
+Third-party
 `LlmGateway` implementations inherit `Ok(None)` without needing a new method.
 `RecoveryGateway` delegates metadata lookup to its wrapped adapter; lookup does
 not opt into completion retries or change admission behavior.

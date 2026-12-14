@@ -42,8 +42,10 @@ let tools: Vec<Box<dyn LlmTool>> = vec![Box::new(SimpleDateTool)];
 let mut stream = broker.generate_stream(&messages, Some(&tools), None, None);
 ```
 
-`generate_stream` does not tell you why the provider stopped. A response cut
-off at the token limit looks the same as a finished one.
+With OpenAI's Responses API, `generate_stream` ends with
+`MojenticError::IncompleteCompletion` when the provider cut the response off or the
+model refused. With the other gateways it does not tell you why the provider stopped,
+and a response cut off at the token limit looks the same as a finished one.
 
 ## Single-turn streaming with terminal completion evidence
 
@@ -85,7 +87,9 @@ to do with incomplete output is your decision.
 
 ### When a turn is complete
 
-- **OpenAI-compatible**: the stream needs a `finish_reason` of `stop` and then
+- **OpenAI Responses**: the stream needs a `response.completed` event whose
+  response is not a refusal.
+- **OpenAI Chat Completions and compatible servers**: the stream needs a `finish_reason` of `stop` and then
   the `data: [DONE]` marker.
 - **Ollama**: the final frame needs `done: true` and a `done_reason` of `stop`.
   Ollama servers too old to send `done_reason` always end with
@@ -109,13 +113,13 @@ to do with incomplete output is your decision.
   continuation, no recursion.
 - Dropping the stream, or breaking out of the loop that reads it, cancels the
   request.
-- The OpenAI and Ollama gateways support this API. Other gateways yield a
+- The OpenAI, Ollama and oMLX gateways support this API. Other gateways yield a
   single `StreamEventsUnsupported` error. A custom gateway opts in by
   implementing `LlmGateway::complete_stream_events`.
 - `CompletionConfig.response_format` is forwarded as described in
   [Using LLMs](../broker.md#structured-output-in-streaming-requests).
-- OpenAI requests set `stream_options: {"include_usage": true}` so the
-  provider reports usage.
+- OpenAI Chat Completions requests set `stream_options: {"include_usage": true}` so the
+  provider reports usage. The Responses API always reports it.
 
 ### Tracing
 
@@ -133,6 +137,10 @@ The gateways' lower-level `complete_stream` also yields `StreamChunk::Thinking`,
 exposes client timing through `StreamEvent::Metrics`, with provider facts on
 terminal evidence; it has no thinking or frame-progress event. Thinking text
 is not assistant content.
+
+On OpenAI's Responses API, `complete_stream` ends a successful response with
+`StreamChunk::Completed { evidence, native_items }`, after the content and tool calls.
+Copy `native_items` to the assistant message if you run the tool loop yourself.
 
 The oMLX gateway's `complete_stream` yields `StreamChunk::Thinking` for
 reasoning deltas and terminal client `Metrics` chunks, with original provider
