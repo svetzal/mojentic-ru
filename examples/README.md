@@ -198,6 +198,13 @@ One chat turn against a local [oMLX](https://github.com/jundot/omlx) server. Rea
 cargo run --example omlx -- Qwen3.8-27B-MLX-8bit
 ```
 
+#### `openai_responses_tools.rs`
+A tool call in two rounds on OpenAI's Responses API, as an ordinary call and as a stream. Prints the token usage of every request. Needs `OPENAI_API_KEY` and uses tokens on your account.
+
+```bash
+cargo run --example openai_responses_tools -- gpt-6.2-sol
+```
+
 #### `chat_session.rs`
 Interactive chat session maintaining conversation history.
 
