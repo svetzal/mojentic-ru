@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `FilesystemGateway::read`, `write` and `find_lines_matching` refuse a file name that
+  leaves the sandbox. Before, they checked only the directory. A file name with a folder
+  that stays in the sandbox works as before.
+- `FilesystemGateway` and the file tools refuse a path whose symbolic links lead outside the
+  sandbox, also for new files and folders and for links whose target is missing. Links that
+  stay inside work.
+- `find_files_by_glob` never lists a path outside the sandbox. A pattern that leads outside
+  with `..`, an absolute path or a link matches nothing there.
+- `list_all_files`, `find_files_by_glob` and `find_files_containing` skip links that lead
+  outside, lead nowhere or form a cycle. They visit each directory once, so files in a
+  linked directory are no longer listed a second time.
+- `find_files_by_glob` reads each directory at most once for each part of the pattern, and
+  gives each path once. Before, some patterns and links made a search take exponential time.
+
 ## [4.0.0] - 2026-12-14
 
 ### Breaking changes and migration

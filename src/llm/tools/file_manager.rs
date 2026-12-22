@@ -6,15 +6,26 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::{MojenticError, Result};
+use crate::llm::tools::sandbox::Sandbox;
+use crate::llm::tools::sandbox_glob::find_by_glob;
 use crate::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor};
 
 /// A gateway for interacting with the filesystem within a sandboxed base path.
 ///
-/// This struct provides safe filesystem operations that are restricted to a
-/// specific base directory, preventing path traversal attacks.
+/// A path that leads outside the base path is refused, also when it does so through
+/// symbolic links. Links that stay inside work. This includes paths of new files. The
+/// recursive methods skip links that lead outside, lead nowhere or form a cycle, and visit
+/// each directory once.
+///
+/// # Limits
+///
+/// The check and the use of a path are separate steps. Another process that can change the
+/// sandbox can put a link there between them. A hard link to an outside file looks like any
+/// other file. Where untrusted processes share the directory, use the isolation of the
+/// operating system too.
 #[derive(Debug, Clone)]
 pub struct FilesystemGateway {
-    base_path: PathBuf,
+    sandbox: Sandbox,
 }
 
 impl FilesystemGateway {
@@ -30,137 +41,65 @@ impl FilesystemGateway {
         }
 
         Ok(Self {
-            base_path: base_path.canonicalize()?,
+            sandbox: Sandbox::new(base_path)?,
         })
     }
 
     /// Resolves a path relative to the base path and ensures it stays within the sandbox.
+    ///
+    /// Follows every symbolic link in the path. The path does not have to exist. For a new
+    /// file, or for a link whose target is missing, the result is the place that a write
+    /// would create.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the path leads outside the sandbox, or if its links form a cycle.
     pub fn resolve_path<P: AsRef<Path>>(&self, path: P) -> Result<PathBuf> {
-        let path = path.as_ref();
-
-        // First try to canonicalize the full path
-        let resolved = match self.base_path.join(path).canonicalize() {
-            Ok(canonical) => canonical,
-            Err(_) => {
-                // If canonicalize fails (file doesn't exist yet), manually normalize
-                // We need to ensure we still catch attempts to escape
-                let joined = self.base_path.join(path);
-
-                // Normalize by removing .. and . components
-                let mut normalized = PathBuf::new();
-                for component in joined.components() {
-                    match component {
-                        std::path::Component::ParentDir => {
-                            // Pop the last component if possible
-                            if !normalized.pop() {
-                                // Trying to go above root - this is an escape attempt
-                                return Err(MojenticError::ToolError(format!(
-                                    "Path {:?} attempts to escape the sandbox",
-                                    path
-                                )));
-                            }
-                        }
-                        std::path::Component::CurDir => {
-                            // Skip current directory markers
-                        }
-                        _ => {
-                            normalized.push(component);
-                        }
-                    }
-                }
-                normalized
-            }
-        };
-
-        // Verify the resolved path is within the sandbox
-        if !resolved.starts_with(&self.base_path) {
-            return Err(MojenticError::ToolError(format!(
-                "Path {:?} attempts to escape the sandbox",
-                path
-            )));
-        }
-
-        Ok(resolved)
+        self.sandbox.resolve(path.as_ref())
     }
 
     /// Lists files in a directory (non-recursive).
+    ///
+    /// The result has the name of every entry, also of a link that leads outside.
     pub fn ls<P: AsRef<Path>>(&self, path: P) -> Result<Vec<String>> {
         let resolved_path = self.resolve_path(path)?;
-        let entries = fs::read_dir(&resolved_path)?;
 
-        let mut files = Vec::new();
-        for entry in entries {
-            let entry = entry?;
-            let relative = entry
-                .path()
-                .strip_prefix(&self.base_path)
-                .unwrap()
-                .to_string_lossy()
-                .to_string();
-            files.push(relative);
-        }
-
-        Ok(files)
+        fs::read_dir(&resolved_path)?
+            .map(|entry| self.sandbox.relative(&entry?.path()))
+            .collect()
     }
 
     /// Lists all files recursively in a directory.
     pub fn list_all_files<P: AsRef<Path>>(&self, path: P) -> Result<Vec<String>> {
         let resolved_path = self.resolve_path(path)?;
-        let mut files = Vec::new();
 
-        self.collect_files_recursively(&resolved_path, &mut files)?;
-
-        Ok(files)
+        self.sandbox
+            .files_below(resolved_path)?
+            .iter()
+            .map(|file| self.sandbox.relative(&file.path))
+            .collect()
     }
 
-    fn collect_files_recursively(&self, dir: &Path, files: &mut Vec<String>) -> Result<()> {
-        if !dir.is_dir() {
-            return Ok(());
-        }
-
-        let entries = fs::read_dir(dir)?;
-
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-
-            if path.is_dir() {
-                self.collect_files_recursively(&path, files)?;
-            } else {
-                let relative =
-                    path.strip_prefix(&self.base_path).unwrap().to_string_lossy().to_string();
-                files.push(relative);
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Finds files matching a glob pattern.
+    /// Finds files and directories matching a glob pattern, in alphabetical order.
+    ///
+    /// A part of the pattern that leads outside the sandbox matches nothing. This includes
+    /// `..`, an absolute pattern and a symbolic link.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the pattern is not a valid glob.
     pub fn find_files_by_glob<P: AsRef<Path>>(
         &self,
         path: P,
         pattern: &str,
     ) -> Result<Vec<String>> {
         let resolved_path = self.resolve_path(path)?;
-        let glob_pattern = resolved_path.join(pattern);
-        let glob_str = glob_pattern.to_string_lossy();
 
-        let mut files = Vec::new();
-        for entry in glob::glob(&glob_str)
+        find_by_glob(&self.sandbox, resolved_path, pattern)
             .map_err(|e| MojenticError::ToolError(format!("Invalid glob pattern: {}", e)))?
-        {
-            match entry {
-                Ok(path) => {
-                    if let Ok(relative) = path.strip_prefix(&self.base_path) {
-                        files.push(relative.to_string_lossy().to_string());
-                    }
-                }
-                Err(_) => continue,
-            }
-        }
-
-        Ok(files)
+            .iter()
+            .map(|path| self.sandbox.relative(path))
+            .collect()
     }
 
     /// Finds files containing text matching a regex pattern.
@@ -170,48 +109,16 @@ impl FilesystemGateway {
         pattern: &str,
     ) -> Result<Vec<String>> {
         let resolved_path = self.resolve_path(path)?;
-        let regex = Regex::new(pattern)
-            .map_err(|e| MojenticError::ToolError(format!("Invalid regex pattern: {}", e)))?;
+        let regex = parse_regex(pattern)?;
 
-        let mut files = Vec::new();
-        self.find_matching_files(&resolved_path, &regex, &mut files)?;
-
-        Ok(files)
-    }
-
-    fn find_matching_files(
-        &self,
-        dir: &Path,
-        regex: &Regex,
-        files: &mut Vec<String>,
-    ) -> Result<()> {
-        if !dir.is_dir() {
-            return Ok(());
-        }
-
-        let entries = fs::read_dir(dir)?;
-
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-
-            if path.is_dir() {
-                self.find_matching_files(&path, regex, files)?;
-            } else if path.is_file() {
-                if let Ok(content) = fs::read_to_string(&path) {
-                    if regex.is_match(&content) {
-                        let relative = path
-                            .strip_prefix(&self.base_path)
-                            .unwrap()
-                            .to_string_lossy()
-                            .to_string();
-                        files.push(relative);
-                    }
-                }
-            }
-        }
-
-        Ok(())
+        self.sandbox
+            .files_below(resolved_path)?
+            .iter()
+            .filter(|file| file.is_regular_file)
+            // Skip files that can't be read as text
+            .filter(|file| fs::read_to_string(&file.location).is_ok_and(|text| regex.is_match(&text)))
+            .map(|file| self.sandbox.relative(&file.path))
+            .collect()
     }
 
     /// Finds all lines in a file matching a regex pattern.
@@ -221,10 +128,8 @@ impl FilesystemGateway {
         file_name: &str,
         pattern: &str,
     ) -> Result<Vec<Value>> {
-        let resolved_path = self.resolve_path(path)?;
-        let file_path = resolved_path.join(file_name);
-        let regex = Regex::new(pattern)
-            .map_err(|e| MojenticError::ToolError(format!("Invalid regex pattern: {}", e)))?;
+        let file_path = self.sandbox.resolve_file(path.as_ref(), file_name)?;
+        let regex = parse_regex(pattern)?;
 
         let content = fs::read_to_string(&file_path)?;
         let mut matching_lines = Vec::new();
@@ -243,18 +148,22 @@ impl FilesystemGateway {
 
     /// Reads the content of a file.
     pub fn read<P: AsRef<Path>>(&self, path: P, file_name: &str) -> Result<String> {
-        let resolved_path = self.resolve_path(path)?;
-        let file_path = resolved_path.join(file_name);
+        let file_path = self.sandbox.resolve_file(path.as_ref(), file_name)?;
         Ok(fs::read_to_string(file_path)?)
     }
 
     /// Writes content to a file.
     pub fn write<P: AsRef<Path>>(&self, path: P, file_name: &str, content: &str) -> Result<()> {
-        let resolved_path = self.resolve_path(path)?;
-        let file_path = resolved_path.join(file_name);
+        let file_path = self.sandbox.resolve_file(path.as_ref(), file_name)?;
         fs::write(file_path, content)?;
         Ok(())
     }
+}
+
+// The `regex` crate matches in linear time and limits the size of a compiled pattern.
+fn parse_regex(pattern: &str) -> Result<Regex> {
+    Regex::new(pattern)
+        .map_err(|e| MojenticError::ToolError(format!("Invalid regex pattern: {}", e)))
 }
 
 /// Tool for listing files in a directory (non-recursive).
@@ -784,5 +693,379 @@ mod tests {
         let content = gateway.read(".", "test.txt").unwrap();
 
         assert_eq!(content, "Hello, world!");
+    }
+
+    /// A sandbox below a temporary directory that also holds `outside/secret.txt`.
+    struct Fixture {
+        temp_dir: TempDir,
+        gateway: FilesystemGateway,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let temp_dir = TempDir::new().unwrap();
+            fs::create_dir(temp_dir.path().join("outside")).unwrap();
+            fs::write(temp_dir.path().join("outside/secret.txt"), "secret").unwrap();
+            fs::create_dir(temp_dir.path().join("sandbox")).unwrap();
+            let gateway = FilesystemGateway::new(temp_dir.path().join("sandbox")).unwrap();
+            Self { temp_dir, gateway }
+        }
+
+        /// A sandbox with these files, each with the text "secret".
+        fn with_files(files: &[&str]) -> Self {
+            let fixture = Self::new();
+            for file in files {
+                let path = fixture.inside(file);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, "secret").unwrap();
+            }
+            fixture
+        }
+
+        fn inside(&self, path: &str) -> PathBuf {
+            self.temp_dir.path().join("sandbox").join(path)
+        }
+
+        fn outside(&self, path: &str) -> PathBuf {
+            self.temp_dir.path().join("outside").join(path)
+        }
+
+        #[cfg(unix)]
+        fn link(&self, link: &str, target: impl AsRef<Path>) {
+            std::os::unix::fs::symlink(target, self.inside(link)).unwrap();
+        }
+
+        fn glob(&self, pattern: &str) -> Vec<String> {
+            self.gateway.find_files_by_glob(".", pattern).unwrap()
+        }
+
+        fn all_files(&self) -> Vec<String> {
+            sorted(self.gateway.list_all_files(".").unwrap())
+        }
+
+        /// Asserts that reading, searching and writing this file are all refused.
+        fn assert_refused(&self, path: &str, file_name: &str) {
+            assert_escape(self.gateway.read(path, file_name));
+            assert_escape(self.gateway.find_lines_matching(path, file_name, "."));
+            assert_escape(self.gateway.write(path, file_name, "changed"));
+            assert_eq!(fs::read_to_string(self.outside("secret.txt")).unwrap(), "secret");
+            assert_eq!(fs::read_dir(self.outside("")).unwrap().count(), 1);
+        }
+    }
+
+    fn sorted(mut paths: Vec<String>) -> Vec<String> {
+        paths.sort();
+        paths
+    }
+
+    fn assert_escape<T: std::fmt::Debug>(result: Result<T>) {
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("attempts to escape the sandbox"), "{message}");
+    }
+
+    async fn run_tool(tool: impl LlmTool, args: &[(&str, &str)]) -> Result<Value> {
+        let args = args.iter().map(|(name, value)| (name.to_string(), json!(value))).collect();
+        tool.run(&args, &crate::llm::tools::ToolRunCtx::default()).await
+    }
+
+    #[test]
+    fn refuses_a_file_name_that_climbs_out() {
+        let fixture = Fixture::with_files(&["sub/a.txt"]);
+
+        fixture.assert_refused(".", "../outside/secret.txt");
+        fixture.assert_refused("sub", "../../outside/secret.txt");
+        fixture.assert_refused(".", "../outside/new.txt");
+        fixture.assert_refused("..", "outside/secret.txt");
+    }
+
+    #[test]
+    fn refuses_an_absolute_file_name_outside() {
+        let fixture = Fixture::new();
+
+        fixture.assert_refused(".", fixture.outside("secret.txt").to_str().unwrap());
+        fixture.assert_refused(".", fixture.outside("new.txt").to_str().unwrap());
+    }
+
+    #[test]
+    fn uses_a_file_name_that_stays_inside() {
+        let fixture = Fixture::with_files(&["sub/a.txt", "b.txt"]);
+
+        fixture.gateway.write(".", "sub/new.txt", "text").unwrap();
+
+        assert_eq!(fixture.gateway.read(".", "sub/new.txt").unwrap(), "text");
+        assert_eq!(fixture.gateway.read("sub", "../b.txt").unwrap(), "secret");
+        let lines = fixture.gateway.find_lines_matching(".", "sub/a.txt", "secret").unwrap();
+        assert_eq!(lines, vec![json!({"line_number": 1, "content": "secret"})]);
+    }
+
+    #[test]
+    fn resolves_a_missing_folder_followed_by_its_parent() {
+        let fixture = Fixture::new();
+
+        fixture.gateway.write(".", "missing/../new.txt", "text").unwrap();
+
+        assert_eq!(fs::read_to_string(fixture.inside("new.txt")).unwrap(), "text");
+        assert_escape(fixture.gateway.resolve_path("missing/../../outside/new.txt"));
+    }
+
+    #[test]
+    fn reports_a_missing_file_as_missing() {
+        let error = Fixture::new().gateway.read(".", "missing.txt").unwrap_err();
+
+        assert!(!error.to_string().contains("escape"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn tools_refuse_a_path_outside() {
+        let fixture = Fixture::new();
+        let gateway = || fixture.gateway.clone();
+        let file = ("path", "../outside/secret.txt");
+        let folder = ("path", "../outside");
+        let pattern = ("pattern", "s");
+
+        assert_escape(run_tool(ReadFileTool::new(gateway()), &[file]).await);
+        assert_escape(run_tool(WriteFileTool::new(gateway()), &[file, ("content", "x")]).await);
+        assert_escape(run_tool(FindLinesMatchingTool::new(gateway()), &[file, pattern]).await);
+        assert_escape(run_tool(ListFilesTool::new(gateway()), &[folder]).await);
+        assert_escape(run_tool(ListAllFilesTool::new(gateway()), &[folder]).await);
+        assert_escape(run_tool(FindFilesByGlobTool::new(gateway()), &[folder, pattern]).await);
+        assert_escape(run_tool(FindFilesContainingTool::new(gateway()), &[folder, pattern]).await);
+        assert_escape(
+            run_tool(CreateDirectoryTool::new(gateway()), &[("path", "../outside/new")]).await,
+        );
+        assert!(!fixture.outside("new").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_links_that_lead_outside() {
+        let fixture = Fixture::new();
+        fixture.link("file", fixture.outside("secret.txt"));
+        fixture.link("folder", fixture.outside(""));
+        fixture.link("relative", "../outside");
+        fixture.link("chain", "relative");
+
+        fixture.assert_refused(".", "file");
+        for folder in ["folder", "relative", "chain"] {
+            fixture.assert_refused(folder, "secret.txt");
+            fixture.assert_refused(folder, "new.txt");
+            fixture.assert_refused(".", &format!("{folder}/new/deep.txt"));
+            // The parent of the link's target, not the folder that holds the link.
+            fixture.assert_refused(".", &format!("{folder}/../new.txt"));
+            assert_escape(fixture.gateway.ls(folder));
+            assert_escape(fixture.gateway.list_all_files(folder));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_dangling_link_that_leads_outside() {
+        let fixture = Fixture::new();
+        fixture.link("absolute", fixture.outside("new.txt"));
+        fixture.link("relative", "../outside/new.txt");
+        fixture.link("chain", "relative");
+        fixture.link("through_missing", "missing/../../outside/new.txt");
+
+        for link in ["absolute", "relative", "chain", "through_missing"] {
+            fixture.assert_refused(".", link);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn create_directory_refuses_links_that_lead_outside() {
+        let fixture = Fixture::new();
+        fixture.link("folder", fixture.outside(""));
+        fixture.link("dangling", fixture.outside("new"));
+
+        for path in ["folder/new", "folder/new/deep", "dangling", "dangling/deep"] {
+            let tool = CreateDirectoryTool::new(fixture.gateway.clone());
+            assert_escape(run_tool(tool, &[("path", path)]).await);
+        }
+        assert!(!fixture.outside("new").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn follows_links_that_stay_inside() {
+        let fixture = Fixture::with_files(&["real/a.txt"]);
+        fixture.link("folder", "real");
+        fixture.link("file", fixture.inside("real/a.txt"));
+        fixture.link("dangling", "real/new.txt");
+
+        fixture.gateway.write(".", "dangling", "one").unwrap();
+        fixture.gateway.write("folder", "other.txt", "two").unwrap();
+
+        assert_eq!(fixture.gateway.read(".", "file").unwrap(), "secret");
+        assert_eq!(fixture.gateway.read("folder", "a.txt").unwrap(), "secret");
+        assert_eq!(fs::read_to_string(fixture.inside("real/new.txt")).unwrap(), "one");
+        assert_eq!(fs::read_to_string(fixture.inside("real/other.txt")).unwrap(), "two");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn works_in_a_base_path_that_is_a_link() {
+        let fixture = Fixture::with_files(&["sub/a.txt"]);
+        let base = fixture.temp_dir.path().join("base");
+        std::os::unix::fs::symlink(fixture.inside(""), &base).unwrap();
+        let gateway = FilesystemGateway::new(&base).unwrap();
+
+        gateway.write("sub", "new.txt", "text").unwrap();
+
+        assert_eq!(gateway.read(".", "sub/new.txt").unwrap(), "text");
+        assert_eq!(gateway.read(".", base.join("sub/a.txt").to_str().unwrap()).unwrap(), "secret");
+        assert_eq!(sorted(gateway.list_all_files(".").unwrap()), ["sub/a.txt", "sub/new.txt"]);
+        assert_eq!(gateway.find_files_by_glob(".", "*/a.*").unwrap(), ["sub/a.txt"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_links_that_form_a_cycle() {
+        let fixture = Fixture::new();
+        fixture.link("self", "self");
+        fixture.link("through_missing", "missing/../through_missing");
+
+        for link in ["self", "through_missing"] {
+            assert!(fixture.gateway.read(".", link).is_err());
+            assert!(fixture.gateway.write(".", link, "text").is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recursive_searches_skip_links_that_lead_outside_or_nowhere() {
+        let fixture = Fixture::with_files(&["a.txt"]);
+        fixture.link("file.txt", fixture.outside("secret.txt"));
+        fixture.link("folder", fixture.outside(""));
+        fixture.link("dangling.txt", "missing.txt");
+        fixture.link("self.txt", "self.txt");
+
+        assert_eq!(fixture.all_files(), ["a.txt"]);
+        assert_eq!(fixture.gateway.find_files_containing(".", "secret").unwrap(), ["a.txt"]);
+        assert_eq!(fixture.glob("**/*.txt"), ["a.txt"]);
+        assert_eq!(fixture.glob("*"), ["a.txt"]);
+        assert_eq!(fixture.glob("folder/*"), Vec::<String>::new());
+        assert_eq!(fixture.glob("folder/secret.txt"), Vec::<String>::new());
+        assert_eq!(fixture.glob("folder/../outside/*"), Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plain_listing_shows_the_name_of_an_outside_link() {
+        let fixture = Fixture::new();
+        fixture.link("folder", fixture.outside(""));
+
+        assert_eq!(fixture.gateway.ls(".").unwrap(), ["folder"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recursive_searches_visit_each_directory_once() {
+        let fixture = Fixture::with_files(&["real/deep/a.txt"]);
+        // "alias" sorts before "real", which must still give the path of the files.
+        fixture.link("alias", "real");
+        fixture.link("real/up", "..");
+
+        let found = fixture.gateway.find_files_containing(".", "secret").unwrap();
+
+        assert_eq!(fixture.all_files(), ["real/deep/a.txt"]);
+        assert_eq!(found, ["real/deep/a.txt"]);
+        assert_eq!(fixture.glob("**/*.txt"), ["real/deep/a.txt"]);
+        assert_eq!(fixture.glob("alias/deep/*.txt"), ["alias/deep/a.txt"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recursive_searches_find_linked_files_inside() {
+        let fixture = Fixture::with_files(&["a.txt"]);
+        fixture.link("b.txt", "a.txt");
+
+        assert_eq!(fixture.all_files(), ["a.txt", "b.txt"]);
+        assert_eq!(fixture.glob("*.txt"), ["a.txt", "b.txt"]);
+    }
+
+    #[test]
+    fn a_glob_finds_nothing_outside() {
+        let fixture = Fixture::with_files(&["sub/a.txt"]);
+        let outside = fixture.outside("*").to_str().unwrap().to_string();
+
+        for pattern in [
+            "../*",
+            "../outside/*",
+            "sub/../../outside/*",
+            "*/../../outside/*",
+            ".*/*",
+            &outside,
+        ] {
+            assert_eq!(fixture.glob(pattern), Vec::<String>::new(), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_glob_keeps_its_meaning_inside() {
+        let fixture =
+            Fixture::with_files(&["a.txt", "b.rs", ".hidden", "sub/c.txt", "sub/x/d.txt"]);
+
+        for (pattern, expected) in [
+            ("*", vec![".hidden", "a.txt", "b.rs", "sub"]),
+            ("*.txt", vec!["a.txt"]),
+            ("a.txt", vec!["a.txt"]),
+            ("./a.txt", vec!["a.txt"]),
+            ("?.rs", vec!["b.rs"]),
+            ("[!b]*.txt", vec!["a.txt"]),
+            ("[ab].*", vec!["a.txt", "b.rs"]),
+            (".h*", vec![".hidden"]),
+            ("*/", vec!["sub"]),
+            ("**", vec!["sub", "sub/x"]),
+            ("**/*.txt", vec!["a.txt", "sub/c.txt", "sub/x/d.txt"]),
+            ("**/**/*.txt", vec!["a.txt", "sub/c.txt", "sub/x/d.txt"]),
+            ("**/x/*", vec!["sub/x/d.txt"]),
+            ("sub/**/d.txt", vec!["sub/x/d.txt"]),
+            ("sub/../a.txt", vec!["sub/../a.txt"]),
+            ("missing/*", vec![]),
+            ("a.txt/*", vec![]),
+        ] {
+            assert_eq!(fixture.glob(pattern), expected, "{pattern}");
+        }
+        assert_eq!(fixture.gateway.find_files_by_glob("sub", "*.txt").unwrap(), ["sub/c.txt"]);
+        assert!(fixture.gateway.find_files_by_glob(".", "a**").is_err());
+        assert!(fixture.gateway.find_files_by_glob(".", "[a").is_err());
+
+        let absolute = fixture.gateway.resolve_path(".").unwrap().join("sub/*.txt");
+        assert_eq!(fixture.glob(absolute.to_str().unwrap()), ["sub/c.txt"]);
+    }
+
+    #[test]
+    fn a_glob_with_many_wildcards_gives_each_path_once() {
+        let fixture = Fixture::with_files(&["a/a/a/a/b.txt"]);
+
+        assert_eq!(fixture.glob("**/a/**/a/**/b.txt"), ["a/a/a/a/b.txt"]);
+        assert_eq!(fixture.glob("**/*/**/*/**/b.txt"), ["a/a/a/a/b.txt"]);
+    }
+
+    /// A walk that follows each way to reach a directory would not finish these searches.
+    #[test]
+    fn a_glob_reads_a_directory_once_for_each_part_of_the_pattern() {
+        let deep = "a/".repeat(60);
+        let fixture = Fixture::with_files(&[&format!("{deep}b.txt")]);
+        for folder in 0..20 {
+            fs::create_dir(fixture.inside(&format!("folder{folder}"))).unwrap();
+        }
+
+        assert_eq!(fixture.glob(&format!("{}b.txt", "**/a/".repeat(30))), [format!("{deep}b.txt")]);
+        assert_eq!(fixture.glob(&format!("{}missing", "*/../".repeat(30))), Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn many_links_to_a_parent_do_not_multiply_the_search() {
+        let fixture = Fixture::with_files(&["a.txt"]);
+        for link in 0..10 {
+            fixture.link(&format!("link{link}"), ".");
+        }
+
+        assert_eq!(fixture.all_files(), ["a.txt"]);
+        assert_eq!(fixture.glob("**/*.txt"), ["a.txt"]);
+        assert_eq!(fixture.gateway.find_files_containing(".", "secret").unwrap(), ["a.txt"]);
     }
 }
