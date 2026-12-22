@@ -222,7 +222,7 @@ cargo run --example broker_examples
 ### Level 3: Tool System Extensions
 
 #### `file_tool.rs`
-Demonstrates file operations using the FileTool.
+Demonstrates the file tools in a sandbox directory.
 
 ```bash
 cargo run --example file_tool
