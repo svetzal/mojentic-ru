@@ -50,7 +50,7 @@ def main():
                 assert original.is_file() and digest(packaged) == digest(original), packaged
     dependencies = manifest_text.split("[dependencies]", 1)[1].split("[features]", 1)[0]
     (consumer / "Cargo.toml").write_text(
-        '[package]\nname="mojentic-packaged-consumer"\nversion="0.0.0"\nedition="2021"\n'
+        '[package]\nname="mojentic-packaged-consumer"\nversion="0.0.0"\nedition="2024"\n'
         '[dependencies]\nmojentic={path=' + json.dumps(str(library)) + ',features=["full"]}\n'
         + dependencies
         + '[features]\ndefault=["ollama"]\nollama=[]\nopenai=[]\nanthropic=[]\nfull=[]\n'
