@@ -85,7 +85,7 @@ pub enum WireEvent<'a> {
 pub trait WireObserver: Send + Sync {
     /// A capture failure terminates recovery; it never causes a resend.
     fn observe(&self, event: WireEvent<'_>)
-        -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 }
 #[derive(Clone)]
 pub struct RecoveryPolicy {

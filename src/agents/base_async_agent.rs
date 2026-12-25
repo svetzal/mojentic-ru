@@ -4,8 +4,8 @@
 //! must implement. Agents receive events asynchronously and can produce new
 //! events in response.
 
-use crate::event::Event;
 use crate::Result;
+use crate::event::Event;
 use async_trait::async_trait;
 
 /// Base trait for all asynchronous agents in the system.

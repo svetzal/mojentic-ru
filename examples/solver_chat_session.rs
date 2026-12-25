@@ -12,7 +12,7 @@ use mojentic::llm::gateways::OllamaGateway;
 use mojentic::llm::tools::simple_date_tool::SimpleDateTool;
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor};
 use mojentic::llm::{ChatSession, LlmBroker};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::sync::Arc;

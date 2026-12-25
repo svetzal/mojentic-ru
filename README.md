@@ -169,8 +169,7 @@ changes were necessary. The resulting Cargo.lock SHA-256 is
 
 Cargo.lock is retained in version control so native advisory checks use the
 reviewed resolution. Manifest constraints, public APIs, features, Rust edition
-and Tokio remain unchanged. The manifest has no declared MSRV; specifying one
-remains separate work. No advisory policy or suppression was changed. This is
+and Tokio did not change in that repair. No advisory policy or suppression was changed. This is
 a bounded dependency correction, not a guarantee of supply-chain safety.
 
 All seven `.hone-gates.json` commands passed (exit 0) against this resolution:

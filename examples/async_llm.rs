@@ -8,13 +8,13 @@
 //! - Event correlation across multiple agents
 
 use async_trait::async_trait;
+use mojentic::Result;
 use mojentic::agents::{AsyncAggregatorAgent, AsyncLlmAgent, BaseAsyncAgent};
 use mojentic::async_dispatcher::AsyncDispatcher;
 use mojentic::event::Event;
-use mojentic::llm::gateways::OllamaGateway;
 use mojentic::llm::LlmBroker;
+use mojentic::llm::gateways::OllamaGateway;
 use mojentic::router::Router;
-use mojentic::Result;
 use serde::{Deserialize, Serialize};
 use std::any::{Any, TypeId};
 use std::sync::Arc;

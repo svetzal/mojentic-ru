@@ -5,7 +5,7 @@
 //! `TracerEvent` trait which provides timestamps, correlation IDs, and printable summaries.
 
 use crate::llm::models::ResponseEvidence;
-use jiff::{tz::TimeZone, Timestamp};
+use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::collections::HashMap;

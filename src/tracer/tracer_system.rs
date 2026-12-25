@@ -8,8 +8,8 @@ use super::event_store::EventStore;
 use super::tracer_events::*;
 use crate::llm::models::ResponseEvidence;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Central system for capturing and querying tracer events

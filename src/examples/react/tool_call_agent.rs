@@ -2,9 +2,9 @@
 //!
 //! This agent handles the actual execution of tools and captures the results.
 
+use crate::Result;
 use crate::agents::BaseAsyncAgent;
 use crate::event::Event;
-use crate::Result;
 use async_trait::async_trait;
 
 use super::events::{FailureOccurred, InvokeDecisioning, InvokeToolCall};
@@ -95,8 +95,8 @@ impl BaseAsyncAgent for ToolCallAgent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::llm::tools::simple_date_tool::SimpleDateTool;
     use crate::llm::tools::LlmTool;
+    use crate::llm::tools::simple_date_tool::SimpleDateTool;
     use serde_json::json;
     use std::collections::HashMap;
     use std::sync::Arc;

@@ -154,10 +154,10 @@ impl AsyncDispatcher {
                 return Ok(true);
             }
 
-            if let Some(timeout_duration) = timeout {
-                if start.elapsed() > timeout_duration {
-                    return Ok(false);
-                }
+            if let Some(timeout_duration) = timeout
+                && start.elapsed() > timeout_duration
+            {
+                return Ok(false);
             }
 
             tokio::time::sleep(Duration::from_millis(100)).await;

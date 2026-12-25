@@ -6,7 +6,7 @@ use crate::llm::{
         ollama::{frame_progress_counts, ollama_evidence, ollama_stream_metrics},
         openai::openai_response_evidence,
         openai_responses::{self, ResponseError},
-        openai_responses_stream::{read_line, ResponsesEvent},
+        openai_responses_stream::{ResponsesEvent, read_line},
     },
     models::{LlmGatewayResponse, LlmToolCall, ResponseEvidence},
     stream_events::StreamEventError,

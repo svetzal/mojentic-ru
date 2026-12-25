@@ -2,7 +2,7 @@
 
 use super::ollama::ollama_evidence;
 use crate::llm::models::ResponseEvidence;
-use crate::llm::stream_events::{invalid_event, FrameParser, StreamEvent, StreamEventError};
+use crate::llm::stream_events::{FrameParser, StreamEvent, StreamEventError, invalid_event};
 use serde_json::Value;
 
 /// Reads frames from an Ollama `/api/chat` stream.
@@ -108,8 +108,11 @@ mod tests {
             FINAL_STOP,
         ]);
 
-        let [StreamEvent::Content(first), StreamEvent::Content(second), StreamEvent::Completed(evidence)] =
-            events.as_slice()
+        let [
+            StreamEvent::Content(first),
+            StreamEvent::Content(second),
+            StreamEvent::Completed(evidence),
+        ] = events.as_slice()
         else {
             panic!("expected two content events then completed, got {events:?}");
         };
@@ -143,8 +146,10 @@ mod tests {
             r#"{"model":"qwen3:32b","done":true,"done_reason":"length","prompt_eval_count":3,"eval_count":4}"#,
         ]);
 
-        let [StreamEvent::Content(_), StreamEvent::Error(StreamEventError::IncompleteCompletion(evidence))] =
-            events.as_slice()
+        let [
+            StreamEvent::Content(_),
+            StreamEvent::Error(StreamEventError::IncompleteCompletion(evidence)),
+        ] = events.as_slice()
         else {
             panic!("expected content then incomplete completion, got {events:?}");
         };

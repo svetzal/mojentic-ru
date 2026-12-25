@@ -5,7 +5,7 @@
 ///
 /// Usage:
 ///   cargo run --example web_search
-use mojentic::llm::tools::{web_search_tool::WebSearchTool, LlmTool};
+use mojentic::llm::tools::{LlmTool, web_search_tool::WebSearchTool};
 use serde_json::json;
 use std::collections::HashMap;
 

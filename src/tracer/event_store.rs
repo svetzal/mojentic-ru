@@ -77,23 +77,23 @@ impl EventStore {
             let event_ref = event.as_ref();
 
             // Filter by time range
-            if let Some(start) = start_time {
-                if event_ref.timestamp() < start {
-                    continue;
-                }
+            if let Some(start) = start_time
+                && event_ref.timestamp() < start
+            {
+                continue;
             }
 
-            if let Some(end) = end_time {
-                if event_ref.timestamp() > end {
-                    continue;
-                }
+            if let Some(end) = end_time
+                && event_ref.timestamp() > end
+            {
+                continue;
             }
 
             // Apply custom filter function
-            if let Some(filter) = filter_func {
-                if !filter.matches(event_ref) {
-                    continue;
-                }
+            if let Some(filter) = filter_func
+                && !filter.matches(event_ref)
+            {
+                continue;
             }
 
             count += 1;
@@ -128,23 +128,23 @@ impl EventStore {
             let event_ref = event.as_ref();
 
             // Filter by time range
-            if let Some(start) = start_time {
-                if event_ref.timestamp() < start {
-                    continue;
-                }
+            if let Some(start) = start_time
+                && event_ref.timestamp() < start
+            {
+                continue;
             }
 
-            if let Some(end) = end_time {
-                if event_ref.timestamp() > end {
-                    continue;
-                }
+            if let Some(end) = end_time
+                && event_ref.timestamp() > end
+            {
+                continue;
             }
 
             // Apply custom filter function
-            if let Some(filter) = filter_func {
-                if !filter.matches(event_ref) {
-                    continue;
-                }
+            if let Some(filter) = filter_func
+                && !filter.matches(event_ref)
+            {
+                continue;
             }
 
             result.push(event_ref.printable_summary());

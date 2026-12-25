@@ -67,10 +67,10 @@ impl OpenAiLegacyParser {
         let delta = &choice["delta"];
         let mut chunks = Vec::new();
 
-        if let Some(content) = delta["content"].as_str() {
-            if !content.is_empty() {
-                chunks.push(StreamChunk::Content(content.to_string()));
-            }
+        if let Some(content) = delta["content"].as_str()
+            && !content.is_empty()
+        {
+            chunks.push(StreamChunk::Content(content.to_string()));
         }
 
         if let Some(tool_calls) = delta["tool_calls"].as_array() {

@@ -15,13 +15,13 @@
 
 use async_trait::async_trait;
 use futures::StreamExt;
+use mojentic::MojenticError;
 use mojentic::llm::gateway::{CompletionConfig, ReasoningEffort};
 use mojentic::llm::gateways::OpenAIGateway;
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor, ToolRunCtx};
 use mojentic::llm::{LlmBroker, LlmMessage};
 use mojentic::tracer::{EventStore, LlmResponseTracerEvent, TracerEvent, TracerSystem};
-use mojentic::MojenticError;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;

@@ -63,8 +63,8 @@ impl WebSocketTransport {
         let (inbound_tx, inbound_rx) = mpsc::channel(64);
         let (close_tx, mut close_rx) = tokio::sync::watch::channel(false);
 
-        use futures::stream::StreamExt;
         use futures::SinkExt;
+        use futures::stream::StreamExt;
 
         let (mut sink, mut stream) = ws.split();
 

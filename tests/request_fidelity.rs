@@ -2,11 +2,11 @@
 #[path = "support/mod.rs"]
 pub mod boundary;
 use mojentic::llm::{
+    LlmMessage,
     gateway::{CompletionConfig, LlmGateway},
     gateways::OllamaGateway,
-    LlmMessage,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn contract() -> Value {
     serde_json::from_str(include_str!("contracts/request_fidelity_v1.json"))
@@ -45,12 +45,12 @@ use futures::StreamExt;
 use mojentic::{
     error::Result,
     llm::{
+        ChatSession, LlmBroker,
         gateway::ReasoningEffort,
         gateways::{OmlxConfig, OmlxGateway},
         recovery::*,
         stream_events::StreamEvent,
         tools::{FunctionDescriptor, LlmTool, ToolDescriptor, ToolRunCtx},
-        ChatSession, LlmBroker,
     },
     tracer::{EventStore, LlmCallTracerEvent, TracerSystem},
 };
@@ -965,8 +965,10 @@ fn trace_temperature_reads_old_numeric_and_new_absent_fields() {
     absent.as_object_mut().expect("event").remove("temperature");
     let event: LlmCallTracerEvent = serde_json::from_value(absent).expect("new absent trace");
     assert_eq!(event.temperature, None);
-    assert!(serde_json::to_value(event)
-        .expect("serialized trace")
-        .get("temperature")
-        .is_none());
+    assert!(
+        serde_json::to_value(event)
+            .expect("serialized trace")
+            .get("temperature")
+            .is_none()
+    );
 }

@@ -11,7 +11,7 @@ use crate::llm::models::{LlmGatewayResponse, ResponseEvidence};
 use crate::llm::stream_events::{FrameParser, LineBuffer, StreamEvent, StreamEventError};
 use crate::llm::stream_timing::StreamTiming;
 use futures::stream::{Stream, StreamExt};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// What one line means to every reader of a Responses stream.
 pub(crate) enum ResponsesEvent {

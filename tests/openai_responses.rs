@@ -5,15 +5,15 @@ pub mod boundary;
 #[path = "support/responses.rs"]
 pub mod responses;
 
+use mojentic::MojenticError;
 use mojentic::llm::gateway::{CompletionConfig, LlmGateway, ReasoningEffort, ResponseFormat};
 use mojentic::llm::gateways::{OllamaGateway, OmlxGateway};
 use mojentic::llm::recovery::{Category, CompletionDecodeError, Provider, RecoveryCall};
 use mojentic::llm::{
     ChatSession, LlmBroker, LlmGatewayResponse, LlmMessage, LlmToolCall, MessageRole, NativeItems,
 };
-use mojentic::MojenticError;
 use responses::*;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 

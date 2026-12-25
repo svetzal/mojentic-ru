@@ -1,3 +1,4 @@
+use mojentic::llm::LlmMessage;
 /// Example demonstrating LLM-driven coding with file management and task tracking.
 ///
 /// This example combines:
@@ -11,12 +12,11 @@
 /// Run with: `cargo run --example coding_file_tool`
 use mojentic::llm::broker::LlmBroker;
 use mojentic::llm::gateways::ollama::OllamaGateway;
-use mojentic::llm::tools::ephemeral_task_manager::{all_tools as task_tools, TaskList};
+use mojentic::llm::tools::LlmTool;
+use mojentic::llm::tools::ephemeral_task_manager::{TaskList, all_tools as task_tools};
 use mojentic::llm::tools::file_manager::{
     CreateDirectoryTool, FilesystemGateway, ListAllFilesTool, ReadFileTool, WriteFileTool,
 };
-use mojentic::llm::tools::LlmTool;
-use mojentic::llm::LlmMessage;
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 

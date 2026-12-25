@@ -7,7 +7,7 @@ use mojentic::llm::gateway::ReasoningEffort;
 use mojentic::llm::gateways::{OllamaGateway, OmlxConfig, OmlxGateway, OpenAIApi, OpenAIGateway};
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor, ToolRunCtx};
 use mojentic::llm::{CompletionConfig, LlmBroker, LlmGateway, LlmMessage, ReasoningProfile};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 #[derive(Clone)]

@@ -2,7 +2,7 @@ use crate::error::Result;
 use crate::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor};
 use async_trait::async_trait;
 use jiff::civil::Date;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// Simple date resolution tool that resolves relative date expressions to absolute dates

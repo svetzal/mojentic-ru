@@ -75,29 +75,27 @@ pub fn format_available_tools(tools: &[&dyn LlmTool]) -> String {
         ));
 
         // Add parameter information
-        if let Some(params) = descriptor.function.parameters.as_object() {
-            if let Some(properties) = params.get("properties").and_then(|p| p.as_object()) {
-                output.push_str("  Parameters:\n");
+        if let Some(params) = descriptor.function.parameters.as_object()
+            && let Some(properties) = params.get("properties").and_then(|p| p.as_object())
+        {
+            output.push_str("  Parameters:\n");
 
-                let required: Vec<String> = params
-                    .get("required")
-                    .and_then(|r| r.as_array())
-                    .map(|arr| {
-                        arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect()
-                    })
-                    .unwrap_or_default();
+            let required: Vec<String> = params
+                .get("required")
+                .and_then(|r| r.as_array())
+                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_default();
 
-                for (param_name, param_info) in properties {
-                    let param_desc =
-                        param_info.get("description").and_then(|d| d.as_str()).unwrap_or("");
-                    let is_required = required.contains(param_name);
-                    let req_str = if is_required {
-                        " (required)"
-                    } else {
-                        " (optional)"
-                    };
-                    output.push_str(&format!("    - {}{}: {}\n", param_name, req_str, param_desc));
-                }
+            for (param_name, param_info) in properties {
+                let param_desc =
+                    param_info.get("description").and_then(|d| d.as_str()).unwrap_or("");
+                let is_required = required.contains(param_name);
+                let req_str = if is_required {
+                    " (required)"
+                } else {
+                    " (optional)"
+                };
+                output.push_str(&format!("    - {}{}: {}\n", param_name, req_str, param_desc));
             }
         }
     }
@@ -108,8 +106,8 @@ pub fn format_available_tools(tools: &[&dyn LlmTool]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::llm::tools::simple_date_tool::SimpleDateTool;
     use crate::llm::tools::LlmTool;
+    use crate::llm::tools::simple_date_tool::SimpleDateTool;
 
     use super::super::models::{Plan, ThoughtActionObservation};
 

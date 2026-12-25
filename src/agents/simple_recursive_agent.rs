@@ -63,14 +63,14 @@
 //! - "FAIL" - Task cannot be completed
 
 use crate::error::{MojenticError, Result};
+use crate::llm::LlmBroker;
 use crate::llm::chat_session::ChatSession;
 use crate::llm::tools::LlmTool;
-use crate::llm::LlmBroker;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex};
-use tokio::time::{timeout, Duration};
+use tokio::sync::{Mutex, mpsc};
+use tokio::time::{Duration, timeout};
 use tracing::warn;
 
 /// Represents the state of a problem-solving process.
@@ -263,15 +263,15 @@ impl EventEmitter {
             // If we have an error sink, watch for panics from the spawned task.
             if let Some(tx) = error_tx.clone() {
                 tokio::spawn(async move {
-                    if let Err(join_err) = handle.await {
-                        if join_err.is_panic() {
-                            let msg = join_err
-                                .into_panic()
-                                .downcast::<&str>()
-                                .map(|s| s.to_string())
-                                .unwrap_or_else(|_| "handler panicked".to_string());
-                            let _ = tx.send(MojenticError::HandlerError(msg)).await;
-                        }
+                    if let Err(join_err) = handle.await
+                        && join_err.is_panic()
+                    {
+                        let msg = join_err
+                            .into_panic()
+                            .downcast::<&str>()
+                            .map(|s| s.to_string())
+                            .unwrap_or_else(|_| "handler panicked".to_string());
+                        let _ = tx.send(MojenticError::HandlerError(msg)).await;
                     }
                 });
             }
@@ -641,7 +641,7 @@ mod tests {
     use crate::llm::tools::{FunctionDescriptor, ToolDescriptor};
     use async_trait::async_trait;
     use futures::stream::{self, Stream};
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use std::collections::HashMap;
     use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};

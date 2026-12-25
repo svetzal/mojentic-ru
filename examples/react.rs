@@ -25,8 +25,8 @@ use mojentic::examples::react::{
     CurrentContext, DecisioningAgent, FailureOccurred, FinishAndSummarize, InvokeDecisioning,
     InvokeThinking, InvokeToolCall, SummarizationAgent, ThinkingAgent, ToolCallAgent,
 };
-use mojentic::llm::gateways::OllamaGateway;
 use mojentic::llm::LlmBroker;
+use mojentic::llm::gateways::OllamaGateway;
 use mojentic::router::Router;
 use std::sync::Arc;
 use std::time::Duration;

@@ -3,9 +3,9 @@
 pub mod boundary;
 use futures::StreamExt;
 use mojentic::llm::{
+    LlmMessage,
     gateway::{CompletionConfig, LlmGateway, StreamChunk},
     gateways::OllamaGateway,
-    LlmMessage,
 };
 
 #[tokio::test]
@@ -36,10 +36,10 @@ async fn first_frame_precedence_crosses_public_http_boundary() {
 }
 
 use mojentic::llm::{
+    StreamEvent,
     gateways::{OmlxConfig, OmlxGateway},
     recovery::RecoveryPolicy,
     stream_timing::StreamClock,
-    StreamEvent,
 };
 use serde_json::Value;
 use std::{
@@ -445,22 +445,22 @@ async fn native_recovery_case<G: mojentic::llm::recovery::RecoveryProvider>(
         matches!(events.last(), Some(RecoveryStreamEvent::Completed(_))),
         case["recovery_success"].as_bool().expect("success")
     );
-    if let Some(RecoveryStreamEvent::Failed(error)) = events.last() {
-        if let Some(secret) = case["private_usage"].as_str() {
-            assert_eq!(
-                error
-                    .stream_metrics
-                    .as_ref()
-                    .expect("timing")
-                    .provider_usage
-                    .as_ref()
-                    .expect("raw usage")["private_detail"],
-                secret
-            );
-            assert!(!format!("{error:?}").contains(secret));
-            assert!(!error.to_string().contains(secret));
-            assert!(!serde_json::to_string(error).expect("safe error").contains(secret));
-        }
+    if let Some(RecoveryStreamEvent::Failed(error)) = events.last()
+        && let Some(secret) = case["private_usage"].as_str()
+    {
+        assert_eq!(
+            error
+                .stream_metrics
+                .as_ref()
+                .expect("timing")
+                .provider_usage
+                .as_ref()
+                .expect("raw usage")["private_detail"],
+            secret
+        );
+        assert!(!format!("{error:?}").contains(secret));
+        assert!(!error.to_string().contains(secret));
+        assert!(!serde_json::to_string(error).expect("safe error").contains(secret));
     }
     if let Some(RecoveryStreamEvent::Completed(result)) = events.last() {
         assert_timing(

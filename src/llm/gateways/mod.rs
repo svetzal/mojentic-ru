@@ -14,6 +14,6 @@ pub use ollama::{OllamaConfig, OllamaGateway};
 pub use omlx::{OmlxConfig, OmlxGateway};
 pub use openai::{OpenAIApi, OpenAIConfig, OpenAIGateway};
 pub use openai_model_registry::{
-    get_model_registry, ModelCapabilities, ModelType, OpenAIModelRegistry,
+    ModelCapabilities, ModelType, OpenAIModelRegistry, get_model_registry,
 };
 pub use tokenizer_gateway::TokenizerGateway;

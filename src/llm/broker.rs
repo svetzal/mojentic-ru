@@ -645,7 +645,7 @@ impl LlmBroker {
     }
 
     /// The OpenAI API in use, for both trace events of a call.
-    fn api_metadata(&self) -> impl Iterator<Item = (String, serde_json::Value)> {
+    fn api_metadata(&self) -> impl Iterator<Item = (String, serde_json::Value)> + use<> {
         let api = self.gateway.openai_api();
         api.into_iter().map(|api| ("api".to_string(), api.name().into()))
     }
@@ -944,7 +944,7 @@ mod tests {
         use super::*;
         use crate::llm::models::ResponseEvidence;
         use crate::llm::stream_events::{StreamEvent, StreamEventError, StreamEventStream};
-        use crate::tracer::testing::{capturing_tracer, responses, CapturedLlmEvent};
+        use crate::tracer::testing::{CapturedLlmEvent, capturing_tracer, responses};
 
         /// Scripted event factory: a fresh copy of the script on every call.
         type Script = fn() -> Vec<StreamEvent>;

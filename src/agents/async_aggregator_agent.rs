@@ -11,7 +11,7 @@ use std::any::TypeId;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{Mutex, oneshot};
 use tracing::debug;
 
 type EventStore = Arc<Mutex<HashMap<String, Vec<Box<dyn Event>>>>>;
@@ -77,14 +77,14 @@ impl AsyncAggregatorAgent {
         // Check if we already have all needed events
         {
             let results = self.results.lock().await;
-            if let Some(events) = results.get(correlation_id) {
-                if self.has_all_needed_types(events) {
-                    debug!(
-                        "All needed events already available for correlation_id: {}",
-                        correlation_id
-                    );
-                    return Ok(events.iter().map(|e| e.clone_box()).collect());
-                }
+            if let Some(events) = results.get(correlation_id)
+                && self.has_all_needed_types(events)
+            {
+                debug!(
+                    "All needed events already available for correlation_id: {}",
+                    correlation_id
+                );
+                return Ok(events.iter().map(|e| e.clone_box()).collect());
             }
         }
 
@@ -171,30 +171,30 @@ impl AsyncAggregatorAgent {
                 .map(|events| events.iter().map(|e| e.clone_box()).collect())
         };
 
-        if let Some(events) = all_events {
-            if self.has_all_needed_types(&events) {
-                debug!("All needed events collected for correlation_id: {}", correlation_id);
+        if let Some(events) = all_events
+            && self.has_all_needed_types(&events)
+        {
+            debug!("All needed events collected for correlation_id: {}", correlation_id);
 
-                // Notify all waiters
-                {
-                    let mut waiters = self.waiters.lock().await;
-                    if let Some(senders) = waiters.remove(&correlation_id) {
-                        for sender in senders {
-                            let events_for_waiter: Vec<Box<dyn Event>> =
-                                events.iter().map(|e| e.clone_box()).collect();
-                            let _ = sender.send(events_for_waiter);
-                        }
+            // Notify all waiters
+            {
+                let mut waiters = self.waiters.lock().await;
+                if let Some(senders) = waiters.remove(&correlation_id) {
+                    for sender in senders {
+                        let events_for_waiter: Vec<Box<dyn Event>> =
+                            events.iter().map(|e| e.clone_box()).collect();
+                        let _ = sender.send(events_for_waiter);
                     }
                 }
-
-                // Clear results for this correlation_id
-                {
-                    let mut results = self.results.lock().await;
-                    results.remove(&correlation_id);
-                }
-
-                return Ok(Some(events));
             }
+
+            // Clear results for this correlation_id
+            {
+                let mut results = self.results.lock().await;
+                results.remove(&correlation_id);
+            }
+
+            return Ok(Some(events));
         }
 
         Ok(None)

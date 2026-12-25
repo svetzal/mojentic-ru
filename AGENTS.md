@@ -373,7 +373,7 @@ cargo audit
 
 ---
 
-*Last Updated: November 2025 • Rust 1.80+ • Tokio 1.x*
+*Last Updated: November 2025 • Rust 1.101+ • Tokio 1.x*
 
 ## Deterministic public-boundary verification
 

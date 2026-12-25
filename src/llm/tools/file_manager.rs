@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -116,7 +116,9 @@ impl FilesystemGateway {
             .iter()
             .filter(|file| file.is_regular_file)
             // Skip files that can't be read as text
-            .filter(|file| fs::read_to_string(&file.location).is_ok_and(|text| regex.is_match(&text)))
+            .filter(|file| {
+                fs::read_to_string(&file.location).is_ok_and(|text| regex.is_match(&text))
+            })
             .map(|file| self.sandbox.relative(&file.path))
             .collect()
     }

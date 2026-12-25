@@ -2,12 +2,12 @@
 //!
 //! This agent evaluates the current context and decides on the next action to take.
 
+use crate::Result;
 use crate::agents::BaseAsyncAgent;
 use crate::event::Event;
-use crate::llm::tools::simple_date_tool::SimpleDateTool;
 use crate::llm::tools::LlmTool;
+use crate::llm::tools::simple_date_tool::SimpleDateTool;
 use crate::llm::{LlmBroker, LlmMessage, MessageRole};
-use crate::Result;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

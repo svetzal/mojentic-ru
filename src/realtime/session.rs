@@ -16,13 +16,13 @@
 use crate::llm::tools::{LlmTool, ToolCallExecution, ToolRunCtx, ToolRunner};
 use crate::realtime::codec::{decode_base64_pcm16, encode_base64_pcm16};
 use crate::realtime::config::{
-    defaults, InterruptOutputPolicy, RealtimeAudioFormat, RealtimeModality, RealtimeToolChoice,
-    RealtimeVoiceConfig, SemanticVadConfig, ServerVadConfig, TurnDetectionMode,
+    InterruptOutputPolicy, RealtimeAudioFormat, RealtimeModality, RealtimeToolChoice,
+    RealtimeVoiceConfig, SemanticVadConfig, ServerVadConfig, TurnDetectionMode, defaults,
 };
 use crate::realtime::events::{InterruptReason, RealtimeEvent, SessionCloseReason, TokenUsage};
 use crate::realtime::gateway::RealtimeGatewaySession;
 use crate::tracer::TracerSystem;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::mpsc;

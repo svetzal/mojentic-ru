@@ -24,7 +24,7 @@ async fn main() -> mojentic::Result<()> {
     // Create messages with a system prompt encouraging tool usage
     let messages = vec![
         LlmMessage::system(
-            "You are a helpful assistant. Use the tell_user tool to share important intermediate information with the user as you work on their request."
+            "You are a helpful assistant. Use the tell_user tool to share important intermediate information with the user as you work on their request.",
         ),
         LlmMessage::user(user_request),
     ];

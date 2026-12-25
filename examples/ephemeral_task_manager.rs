@@ -1,7 +1,7 @@
+use mojentic::llm::LlmMessage;
 use mojentic::llm::broker::LlmBroker;
 use mojentic::llm::gateways::ollama::OllamaGateway;
-use mojentic::llm::tools::ephemeral_task_manager::{all_tools, TaskList};
-use mojentic::llm::LlmMessage;
+use mojentic::llm::tools::ephemeral_task_manager::{TaskList, all_tools};
 use std::sync::{Arc, Mutex};
 
 /// Example demonstrating the usage of the ephemeral task manager tools.

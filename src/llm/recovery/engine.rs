@@ -3,7 +3,7 @@ use super::{
     frames::{Encoding, Frames},
     *,
 };
-use crate::llm::stream_timing::{retain_timing, StreamTiming};
+use crate::llm::stream_timing::{StreamTiming, retain_timing};
 use crate::llm::{
     gateway::{StreamMetrics, StreamProgress},
     gateways::OpenAIApi,
@@ -344,21 +344,21 @@ impl<'a> Attempt<'a> {
         &mut self,
         event: impl FnOnce(Identity) -> WireEvent<'b>,
     ) -> Result<(), RecoveryError> {
-        if let (Some(observer), Some(id)) = (&self.policy.wire_observer, &self.current.identity) {
-            if let Err(cause) = observer.observe(event(id.clone())) {
-                self.current.category = Category::Protocol;
-                self.current = self.current.clone().with_boxed_cause(cause);
-                self.current.set_response_bytes(&self.raw);
-                self.classify();
-                if self.sent_current {
-                    self.history.push(self.current.clone());
-                    self.emit(Transition::AttemptFailed, None, true);
-                    self.sent_current = false;
-                } else {
-                    self.current.identity = None;
-                }
-                return Err(self.end(Outcome::ObserverFailed));
+        if let (Some(observer), Some(id)) = (&self.policy.wire_observer, &self.current.identity)
+            && let Err(cause) = observer.observe(event(id.clone()))
+        {
+            self.current.category = Category::Protocol;
+            self.current = self.current.clone().with_boxed_cause(cause);
+            self.current.set_response_bytes(&self.raw);
+            self.classify();
+            if self.sent_current {
+                self.history.push(self.current.clone());
+                self.emit(Transition::AttemptFailed, None, true);
+                self.sent_current = false;
+            } else {
+                self.current.identity = None;
             }
+            return Err(self.end(Outcome::ObserverFailed));
         }
         Ok(())
     }
@@ -420,7 +420,7 @@ impl<'a> Attempt<'a> {
                 else { self.number += 1; self.sent_current = true; }
                 self.cancel(); return Err(self.end(Outcome::Cancelled));
             },
-            response = std::future::poll_fn(|cx| { if !dispatched { if let Some(timing) = &self.stream_timing { timing.dispatch(); } } dispatched = true; execution.as_mut().poll(cx) }) => response,
+            response = std::future::poll_fn(|cx| { if !dispatched && let Some(timing) = &self.stream_timing { timing.dispatch(); } dispatched = true; execution.as_mut().poll(cx) }) => response,
         };
         self.number += 1;
         self.sent_current = true;
@@ -486,13 +486,16 @@ impl<'a> Attempt<'a> {
         };
         self.current.provider_code =
             body.and_then(|body| body["error"]["code"].as_str().and_then(ValidatedMetadata::code));
-        if let Some(original) = cause.original.take() {
-            self.current.set_response_bytes(&self.raw);
-            self.current.category = category;
-            self.current = self.current.clone().with_boxed_cause(original);
-            self.classify();
-        } else {
-            self.failure(category, cause);
+        match cause.original.take() {
+            Some(original) => {
+                self.current.set_response_bytes(&self.raw);
+                self.current.category = category;
+                self.current = self.current.clone().with_boxed_cause(original);
+                self.classify();
+            }
+            _ => {
+                self.failure(category, cause);
+            }
         }
     }
     fn http_failure(&mut self, bytes: Vec<u8>) {
@@ -675,17 +678,17 @@ pub(super) async fn complete<G: RecoveryProvider>(
                 operation == Operation::Structured,
             ) {
                 Ok(mut response) => {
-                    if state.provider == Provider::Omlx && structured_output {
-                        if let Some(warning) = state
+                    if state.provider == Provider::Omlx
+                        && structured_output
+                        && let Some(warning) = state
                             .current
                             .inspect_response_headers()
                             .and_then(crate::llm::gateways::omlx::format_warning_headers)
-                        {
-                            response.evidence.metadata.insert(
-                                crate::llm::gateways::omlx::RESPONSE_FORMAT_WARNING.into(),
-                                serde_json::Value::String(warning),
-                            );
-                        }
+                    {
+                        response.evidence.metadata.insert(
+                            crate::llm::gateways::omlx::RESPONSE_FORMAT_WARNING.into(),
+                            serde_json::Value::String(warning),
+                        );
                     }
                     super::frames::response_progress(
                         &response,

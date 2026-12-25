@@ -14,7 +14,7 @@ use mojentic::llm::gateways::omlx::RESPONSE_FORMAT_WARNING;
 use mojentic::llm::gateways::{OmlxConfig, OmlxGateway};
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor, ToolRunCtx};
 use mojentic::llm::{LlmBroker, LlmGateway, LlmMessage, StreamEvent, StreamEventError};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -100,9 +100,12 @@ mod configuration {
     use super::*;
 
     fn clear_env() {
-        std::env::remove_var("OMLX_HOST");
-        std::env::remove_var("OMLX_API_KEY");
-        std::env::remove_var("OMLX_TIMEOUT");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OMLX_HOST") };
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OMLX_API_KEY") };
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OMLX_TIMEOUT") };
     }
 
     #[test]
@@ -121,9 +124,12 @@ mod configuration {
     fn reads_host_key_and_millisecond_timeout_from_the_environment() {
         let _lock = ENV_LOCK.lock().unwrap();
         clear_env();
-        std::env::set_var("OMLX_HOST", "http://studio.local:9000");
-        std::env::set_var("OMLX_API_KEY", "env-key");
-        std::env::set_var("OMLX_TIMEOUT", "90000");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("OMLX_HOST", "http://studio.local:9000") };
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("OMLX_API_KEY", "env-key") };
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("OMLX_TIMEOUT", "90000") };
 
         let config = OmlxConfig::default();
         clear_env();
@@ -137,8 +143,10 @@ mod configuration {
     fn an_empty_key_or_unreadable_timeout_falls_back_to_the_default() {
         let _lock = ENV_LOCK.lock().unwrap();
         clear_env();
-        std::env::set_var("OMLX_API_KEY", "");
-        std::env::set_var("OMLX_TIMEOUT", "soon");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("OMLX_API_KEY", "") };
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("OMLX_TIMEOUT", "soon") };
 
         let config = OmlxConfig::default();
         clear_env();
@@ -161,8 +169,10 @@ mod configuration {
         let gateway = {
             let _lock = ENV_LOCK.lock().unwrap();
             clear_env();
-            std::env::set_var("OMLX_HOST", server.url());
-            std::env::set_var("OMLX_API_KEY", "env-key");
+            // FIXME: Audit that the environment access only happens in single-threaded code.
+            unsafe { std::env::set_var("OMLX_HOST", server.url()) };
+            // FIXME: Audit that the environment access only happens in single-threaded code.
+            unsafe { std::env::set_var("OMLX_API_KEY", "env-key") };
             let gateway = OmlxGateway::new().with_transport(server.transport());
             clear_env();
             gateway
@@ -186,8 +196,10 @@ mod configuration {
         let gateway = {
             let _lock = ENV_LOCK.lock().unwrap();
             clear_env();
-            std::env::set_var("OMLX_HOST", "http://127.0.0.1:1");
-            std::env::set_var("OMLX_API_KEY", "env-key");
+            // FIXME: Audit that the environment access only happens in single-threaded code.
+            unsafe { std::env::set_var("OMLX_HOST", "http://127.0.0.1:1") };
+            // FIXME: Audit that the environment access only happens in single-threaded code.
+            unsafe { std::env::set_var("OMLX_API_KEY", "env-key") };
             let gateway = OmlxGateway::with_config(OmlxConfig {
                 host: server.url(),
                 api_key: Some("explicit-key".into()),

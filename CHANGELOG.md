@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Building the crate requires Rust 1.101, the current stable version, and `Cargo.toml` says so
+  now. The crate uses the 2024 edition. An application on another edition can still use it.
+
 ## [4.0.1] - 2026-12-22
 
 ### Security

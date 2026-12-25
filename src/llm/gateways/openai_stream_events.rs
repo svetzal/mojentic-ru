@@ -2,7 +2,7 @@
 
 use super::openai::{openai_metadata, present};
 use crate::llm::models::ResponseEvidence;
-use crate::llm::stream_events::{invalid_event, FrameParser, StreamEvent, StreamEventError};
+use crate::llm::stream_events::{FrameParser, StreamEvent, StreamEventError, invalid_event};
 use serde_json::Value;
 
 /// Reads `data:` lines from an OpenAI chat completion stream.
@@ -144,8 +144,10 @@ mod tests {
             "data: [DONE]",
         ]);
 
-        let [StreamEvent::Content(_), StreamEvent::Error(StreamEventError::IncompleteCompletion(evidence))] =
-            events.as_slice()
+        let [
+            StreamEvent::Content(_),
+            StreamEvent::Error(StreamEventError::IncompleteCompletion(evidence)),
+        ] = events.as_slice()
         else {
             panic!("expected content then incomplete completion, got {events:?}");
         };

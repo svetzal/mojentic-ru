@@ -157,7 +157,8 @@ async fn execute_one(
 ) -> ToolCallOutcome {
     let start = Instant::now();
     let tool = tools.iter().find(|t| t.matches(&call.name));
-    let outcome = match tool {
+
+    match tool {
         None => ToolCallOutcome {
             id: call.id.clone(),
             name: call.name.clone(),
@@ -184,8 +185,7 @@ async fn execute_one(
                 duration_ms: start.elapsed().as_millis() as u64,
             },
         },
-    };
-    outcome
+    }
 }
 
 /// Convenience: build a fresh cancellation token for callers that don't have

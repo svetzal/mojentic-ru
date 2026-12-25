@@ -5,6 +5,7 @@ pub mod boundary;
 pub mod responses;
 
 use futures::StreamExt;
+use mojentic::MojenticError;
 use mojentic::llm::gateway::{CompletionConfig, LlmGateway, StreamChunk, StreamMetrics};
 use mojentic::llm::recovery::{Category, CompletionDecodeError};
 use mojentic::llm::stream_timing::StreamClock;
@@ -12,9 +13,8 @@ use mojentic::llm::{
     ChatSession, LlmBroker, LlmMessage, LlmToolCall, NativeItems, ResponseEvidence, StreamEvent,
     StreamEventError,
 };
-use mojentic::MojenticError;
 use responses::*;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

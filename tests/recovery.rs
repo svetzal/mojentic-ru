@@ -6,19 +6,19 @@ use futures::StreamExt;
 use mojentic::{
     error::Result,
     llm::{
+        LlmBroker, LlmMessage,
         gateway::CompletionConfig,
         gateways::{OllamaGateway, OmlxConfig, OmlxGateway, OpenAIGateway},
         recovery::*,
         tools::{FunctionDescriptor, LlmTool, ToolDescriptor},
-        LlmBroker, LlmMessage,
     },
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     num::NonZeroU32,
     sync::{
-        atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant, SystemTime},
 };
@@ -39,10 +39,10 @@ impl WireObserver for Capture {
         &self,
         event: WireEvent<'_>,
     ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if matches!(event, WireEvent::Body { .. }) {
-            if let Some(cancel) = &*self.cancel_on_body.lock().expect("cancellation") {
-                cancel.cancel();
-            }
+        if matches!(event, WireEvent::Body { .. })
+            && let Some(cancel) = &*self.cancel_on_body.lock().expect("cancellation")
+        {
+            cancel.cancel();
         }
         if let WireEvent::Request { identity, request } = event {
             self.requests.lock().expect("requests").push((
@@ -195,9 +195,11 @@ async fn seed<G: RecoveryProvider>(
             Transition::AttemptSucceeded
         ]
     );
-    assert!(!serde_json::to_string(&*events)
-        .expect("safe events")
-        .contains("synthetic-secret"));
+    assert!(
+        !serde_json::to_string(&*events)
+            .expect("safe events")
+            .contains("synthetic-secret")
+    );
     fail.assert_async().await;
     success.assert_async().await;
 }
@@ -332,17 +334,18 @@ async fn bounded_errors_privacy_and_disabled() {
         assert_eq!(error.history.len(), sends as usize);
         assert_eq!(error.failure.http_status, Some(status as u16));
         assert_eq!(error.failure.identity.as_ref().expect("identity").wire_attempt, sends);
-        assert!(error
-            .failure
-            .inspect_cause()
-            .expect("cause")
-            .to_string()
-            .contains("synthetic-secret"));
-        assert!(!format!(
-            "{error:?} {error} {}",
-            serde_json::to_string(&error).expect("serialize")
-        )
-        .contains("synthetic-secret"));
+        assert!(
+            error
+                .failure
+                .inspect_cause()
+                .expect("cause")
+                .to_string()
+                .contains("synthetic-secret")
+        );
+        assert!(
+            !format!("{error:?} {error} {}", serde_json::to_string(&error).expect("serialize"))
+                .contains("synthetic-secret")
+        );
         mock.assert_async().await;
     }
 }
@@ -702,12 +705,14 @@ async fn cancellation_retains_received_semantics_and_closes_when_consumer_pauses
         assert_eq!(p.observed.tool_fragments, 1);
         assert_eq!(error.failure.http_status, Some(200));
         assert!(error.failure.provider_request_id.is_some());
-        assert!(error
-            .failure
-            .inspect_cause()
-            .expect("private evidence")
-            .to_string()
-            .contains("synthetic-secret"));
+        assert!(
+            error
+                .failure
+                .inspect_cause()
+                .expect("private evidence")
+                .to_string()
+                .contains("synthetic-secret")
+        );
         assert_eq!(server.sends.load(Ordering::SeqCst), 1);
         assert!(stream.next().await.is_none(), "one terminal stream event");
         assert_eq!(error.history.len(), 1);
@@ -975,12 +980,14 @@ async fn provider_response_category_codes_and_causes_all_adapters() {
             "rate_limit_exceeded"
         );
         assert!(!error.failure.classification.eligible);
-        assert!(error
-            .failure
-            .inspect_cause()
-            .expect("cause")
-            .to_string()
-            .contains("synthetic-secret"));
+        assert!(
+            error
+                .failure
+                .inspect_cause()
+                .expect("cause")
+                .to_string()
+                .contains("synthetic-secret")
+        );
         assert!(!format!("{error:?} {error}").contains("synthetic-secret"));
         mock.assert_async().await;
     }
@@ -1170,18 +1177,22 @@ async fn capture_failure_is_terminal_accounted_and_preserves_original_cause() {
         .expect("capture failure");
     assert_eq!(error.outcome, Outcome::ObserverFailed);
     assert_eq!(error.history.len(), 1);
-    assert!(error
-        .failure
-        .inspect_cause()
-        .expect("cause")
-        .downcast_ref::<std::io::Error>()
-        .is_some());
-    assert!(capture
-        .events
-        .lock()
-        .expect("events")
-        .iter()
-        .any(|e| e.transition == Transition::AttemptFailed));
+    assert!(
+        error
+            .failure
+            .inspect_cause()
+            .expect("cause")
+            .downcast_ref::<std::io::Error>()
+            .is_some()
+    );
+    assert!(
+        capture
+            .events
+            .lock()
+            .expect("events")
+            .iter()
+            .any(|e| e.transition == Transition::AttemptFailed)
+    );
     assert!(!format!("{error:?} {error}").contains("synthetic-secret"));
     mock.assert_async().await;
 }
@@ -1649,12 +1660,14 @@ async fn predispatch_capture_failure_has_zero_wire_attempts() {
     assert_eq!(error.outcome, Outcome::ObserverFailed);
     assert!(error.history.is_empty());
     assert!(error.failure.identity.is_none());
-    assert!(error
-        .failure
-        .inspect_cause()
-        .expect("original cause")
-        .downcast_ref::<std::io::Error>()
-        .is_some());
+    assert!(
+        error
+            .failure
+            .inspect_cause()
+            .expect("original cause")
+            .downcast_ref::<std::io::Error>()
+            .is_some()
+    );
     mock.assert_async().await;
 }
 
@@ -1772,12 +1785,14 @@ async fn uuid_shaped_credential_or_prompt_echo_is_omitted_from_safe_metadata() {
             .expect("failure");
         assert!(error.failure.provider_request_id.is_none());
         assert!(!serde_json::to_string(&error).expect("safe metadata").contains(credential));
-        assert!(error
-            .failure
-            .inspect_response_headers()
-            .expect("explicit header inspection")
-            .get("x-request-id")
-            .is_some());
+        assert!(
+            error
+                .failure
+                .inspect_response_headers()
+                .expect("explicit header inspection")
+                .get("x-request-id")
+                .is_some()
+        );
         mock.assert_async().await;
     }
 }
@@ -1836,12 +1851,14 @@ async fn truncated_permanent_http_bodies_never_retry_all_public_completion_apis(
         assert!(error.failure.progress.raw_bytes > 0);
         assert!(!error.failure.progress.observed.any());
         assert!(!error.failure.progress.delivered.any());
-        assert!(error
-            .failure
-            .inspect_cause()
-            .expect("body transport cause")
-            .downcast_ref::<reqwest::Error>()
-            .is_some());
+        assert!(
+            error
+                .failure
+                .inspect_cause()
+                .expect("body transport cause")
+                .downcast_ref::<reqwest::Error>()
+                .is_some()
+        );
         assert_eq!(error.failure.inspect_response_bytes(), b"synthetic-secret truncated body");
         assert_eq!(error.history.len(), 1);
         assert_eq!(error.history[0].http_status, Some(status));
@@ -1947,20 +1964,24 @@ async fn body_capture_failure_retains_observed_semantics_without_delivery_all_ad
         assert!(error.failure.progress.observed.any());
         assert!(!error.failure.progress.delivered.any());
         assert!(!error.failure.inspect_response_bytes().is_empty());
-        assert!(error
-            .failure
-            .inspect_cause()
-            .expect("original cause")
-            .downcast_ref::<std::io::Error>()
-            .is_some());
+        assert!(
+            error
+                .failure
+                .inspect_cause()
+                .expect("original cause")
+                .downcast_ref::<std::io::Error>()
+                .is_some()
+        );
         let events = capture.events.lock().expect("events");
         assert_eq!(events.last().expect("failed event").transition, Transition::AttemptFailed);
         assert_eq!(events.last().expect("failed event").progress, error.failure.progress);
         assert!(!format!("{error:?} {error}").contains("synthetic-secret"));
         assert!(!serde_json::to_string(&error).expect("safe error").contains("synthetic-secret"));
-        assert!(!serde_json::to_string(&*events)
-            .expect("safe events")
-            .contains("synthetic-secret"));
+        assert!(
+            !serde_json::to_string(&*events)
+                .expect("safe events")
+                .contains("synthetic-secret")
+        );
     }
     for provider in [Provider::Ollama, Provider::Omlx, Provider::OpenAi] {
         for operation in [
@@ -2082,9 +2103,11 @@ async fn cancelled_body<G: RecoveryProvider>(
     }
     assert!(!format!("{error:?} {error}").contains("synthetic-secret"));
     assert!(!serde_json::to_string(&error).expect("safe error").contains("synthetic-secret"));
-    assert!(!serde_json::to_string(&*events)
-        .expect("safe events")
-        .contains("synthetic-secret"));
+    assert!(
+        !serde_json::to_string(&*events)
+            .expect("safe events")
+            .contains("synthetic-secret")
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -2182,7 +2205,7 @@ async fn cancellation_active_body_all_adapters_has_one_ordered_terminal_lifecycl
 
 // Every case enters a maintained adapter's public API, never the retry engine.
 macro_rules! adapter_case {
-    ($check:ident, $provider:expr, $url:expr $(, $arg:expr)*) => {
+    ($check:ident, $provider:expr_2021, $url:expr_2021 $(, $arg:expr_2021)*) => {
         match $provider {
             Provider::Ollama => $check({ let transport = boundary::transport_for(&($url)); OllamaGateway::with_host($url).with_transport(transport) }, $provider $(, $arg)*).await,
             Provider::Omlx => $check(omlx($url), $provider $(, $arg)*).await,
@@ -2786,11 +2809,10 @@ async fn review_broker_session_failure_evidence_matrix() {
             expected.push(Transition::Interrupted);
         }
         assert_eq!(transitions(&capture), expected);
-        assert!(!format!(
-            "{error:?} {error} {}",
-            serde_json::to_string(&error).expect("safe summary")
-        )
-        .contains("synthetic-secret"));
+        assert!(
+            !format!("{error:?} {error} {}", serde_json::to_string(&error).expect("safe summary"))
+                .contains("synthetic-secret")
+        );
     }
     for provider in ADAPTERS {
         for session_api in [false, true] {
@@ -2943,11 +2965,13 @@ async fn review_completed_tool_not_reexecuted_after_followup_failure() {
         assert_eq!(requests[1].0.wire_attempt, 1);
         assert_eq!(error.failure.identity.as_ref(), Some(&requests[1].0));
         let body: Value = serde_json::from_slice(&requests[1].1).expect("followup payload");
-        assert!(body["messages"]
-            .as_array()
-            .expect("messages")
-            .iter()
-            .any(|m| m["role"] == "tool"));
+        assert!(
+            body["messages"]
+                .as_array()
+                .expect("messages")
+                .iter()
+                .any(|m| m["role"] == "tool")
+        );
         assert_eq!(error.failure.inspect_response_bytes(), b"synthetic-secret not JSON");
         assert_fixture_headers(&error.failure, "synthetic-secret not JSON", false);
         let cause = error.failure.inspect_cause().expect("original cause");
@@ -3357,9 +3381,11 @@ async fn recovery_metadata_unsupported_adapters_emit_no_ollama_telemetry() {
             RecoveryStreamEvent::Progress { .. } | RecoveryStreamEvent::Metrics { .. }
         )));
         let chunks: Vec<_> = gateway.complete_stream("m", &[], None, &config).collect().await;
-        assert!(chunks
-            .iter()
-            .all(|c| matches!(c, Ok(StreamChunk::Content(_) | StreamChunk::Metrics(_)))));
+        assert!(
+            chunks
+                .iter()
+                .all(|c| matches!(c, Ok(StreamChunk::Content(_) | StreamChunk::Metrics(_))))
+        );
         assert!(chunks.iter().any(|c| matches!(c, Ok(StreamChunk::Metrics(m)) if m.request_duration_ms.is_some() && m.eval_count.is_none() && m.total_duration_ns.is_none())));
         assert_eq!(server.sends.load(Ordering::SeqCst), 2);
     }
@@ -3759,24 +3785,28 @@ async fn recovery_rejected_terminal_capture_retains_evidence_without_delivery() 
         panic!("capture must stop before delivery")
     };
     assert_eq!(error.outcome, Outcome::ObserverFailed);
-    assert!(error
-        .failure
-        .inspect_cause()
-        .expect("typed capture cause")
-        .downcast_ref::<std::io::Error>()
-        .is_some());
+    assert!(
+        error
+            .failure
+            .inspect_cause()
+            .expect("typed capture cause")
+            .downcast_ref::<std::io::Error>()
+            .is_some()
+    );
     assert_eq!(error.failure.progress.observed.content_bytes, "hé".len() as u64);
     assert_eq!(error.failure.progress.observed.reasoning_bytes, "思".len() as u64);
     assert_eq!(error.failure.progress.observed.tool_fragments, 1);
     assert_eq!(error.failure.progress.observed.completed_tool_calls, 0);
     assert!(!error.failure.progress.delivered.any());
     assert_eq!(error.failure.inspect_response_bytes(), body.as_bytes());
-    assert!(error
-        .failure
-        .inspect_cause()
-        .expect("capture cause")
-        .to_string()
-        .contains("body capture failure"));
+    assert!(
+        error
+            .failure
+            .inspect_cause()
+            .expect("capture cause")
+            .to_string()
+            .contains("body capture failure")
+    );
     assert_eq!(server.sends.load(Ordering::SeqCst), 1);
     assert_eq!(
         transitions(&capture),
@@ -3872,9 +3902,11 @@ async fn admission_unresolved_http_matrix() {
         }
         assert!(!format!("{error:?} {error}").contains("synthetic-secret"));
         assert!(!serde_json::to_string(&error).expect("safe error").contains("synthetic-secret"));
-        assert!(!serde_json::to_string(&*events)
-            .expect("safe events")
-            .contains("synthetic-secret"));
+        assert!(
+            !serde_json::to_string(&*events)
+                .expect("safe events")
+                .contains("synthetic-secret")
+        );
         assert_eq!(serde_json::to_value(error.outcome).expect("outcome"), "admission_unresolved");
         assert_eq!(
             serde_json::to_value(events.last().expect("terminal").transition).expect("reason"),
@@ -3978,9 +4010,11 @@ async fn admission_unresolved_broker_session_http_matrix() {
             ]
         );
         assert!(!serde_json::to_string(&error).expect("safe error").contains("synthetic-secret"));
-        assert!(!serde_json::to_string(&*capture.events.lock().expect("events"))
-            .expect("safe events")
-            .contains("synthetic-secret"));
+        assert!(
+            !serde_json::to_string(&*capture.events.lock().expect("events"))
+                .expect("safe events")
+                .contains("synthetic-secret")
+        );
     }
     for provider in ADAPTERS {
         for operation in OPERATIONS {
@@ -4180,11 +4214,13 @@ fn capability_contract_public_adapters_v1() {
             ));
             assert!(evidence["documentation"].as_str().expect("citation").starts_with("https://"));
             assert!(!evidence["basis"].as_str().expect("basis").is_empty());
-            assert!(jiff::civil::Date::strptime(
-                "%Y-%m-%d",
-                evidence["inspected_on"].as_str().expect("date")
-            )
-            .is_ok());
+            assert!(
+                jiff::civil::Date::strptime(
+                    "%Y-%m-%d",
+                    evidence["inspected_on"].as_str().expect("date")
+                )
+                .is_ok()
+            );
             expected_values.insert(key.into(), evidence["value"].clone());
             expected_evidence.insert(key.into(), evidence);
         }
@@ -4748,11 +4784,13 @@ async fn status_selection_case<G: RecoveryProvider + 'static>(
     let payload: Value = serde_json::from_slice(&bodies[0]).expect("HTTP JSON request");
     assert_eq!(payload["model"], "qwen3");
     assert_eq!(payload["stream"], operation == Operation::Streaming);
-    assert!(payload["messages"]
-        .as_array()
-        .expect("messages")
-        .iter()
-        .any(|m| m["role"] == "user" && m["content"] == "question"));
+    assert!(
+        payload["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .any(|m| m["role"] == "user" && m["content"] == "question")
+    );
     let events = capture.events.lock().expect("events");
     for (index, event) in events.iter().enumerate() {
         let attempt = usize::from(index >= 5);
@@ -4831,9 +4869,11 @@ async fn status_selection_case<G: RecoveryProvider + 'static>(
             vec![]
         }
     );
-    assert!(!serde_json::to_string(&*events)
-        .expect("safe lifecycle")
-        .contains("synthetic-secret"));
+    assert!(
+        !serde_json::to_string(&*events)
+            .expect("safe lifecycle")
+            .contains("synthetic-secret")
+    );
     bodies[0].clone()
 }
 

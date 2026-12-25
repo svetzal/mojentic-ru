@@ -27,5 +27,5 @@ pub use gateway::{
     ClientRealtimeEvent, RealtimeGatewaySession, RealtimeVoiceGateway, ServerRealtimeEvent,
 };
 pub use openai_gateway::{OpenAIRealtimeGateway, OpenAIRealtimeGatewayOptions};
-pub use session::{build_session_update, RealtimeSession};
+pub use session::{RealtimeSession, build_session_update};
 pub use transport::{RealtimeTransport, WebSocketTransport};

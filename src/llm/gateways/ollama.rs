@@ -6,8 +6,8 @@ use crate::llm::gateways::ollama_stream_events::OllamaEventParser;
 use crate::llm::models::{
     LlmGatewayResponse, LlmMessage, LlmToolCall, MessageRole, ResponseEvidence,
 };
-use crate::llm::stream_events::{drive_event_stream, StreamEventError, StreamEventStream};
-use crate::llm::stream_timing::{system_clock, StreamClock, StreamTiming};
+use crate::llm::stream_events::{StreamEventError, StreamEventStream, drive_event_stream};
+use crate::llm::stream_timing::{StreamClock, StreamTiming, system_clock};
 use crate::llm::tools::LlmTool;
 use crate::llm::transport::Client;
 #[cfg(test)]
@@ -503,25 +503,21 @@ impl LlmGateway for OllamaGateway {
                                             if let Some(message) = json["message"].as_object() {
                                                 if let Some(thinking) =
                                                     message.get("thinking").and_then(|v| v.as_str())
-                                                {
-                                                    if !thinking.is_empty() {
+                                                    && !thinking.is_empty() {
                                                         yield Ok(StreamChunk::Thinking(thinking.to_string()));
                                                     }
-                                                }
 
                                                 if let Some(content) =
                                                     message.get("content").and_then(|v| v.as_str())
-                                                {
-                                                    if !content.is_empty() {
+                                                    && !content.is_empty() {
                                                         yield Ok(StreamChunk::Content(content.to_string()));
                                                     }
-                                                }
 
                                                 // Extract tool calls
                                                 if let Some(calls) = message.get("tool_calls").and_then(|v| v.as_array()) {
                                                     for call in calls {
-                                                        if let Some(function) = call.get("function").and_then(|v| v.as_object()) {
-                                                            if let (Some(name), Some(args)) = (
+                                                        if let Some(function) = call.get("function").and_then(|v| v.as_object())
+                                                            && let (Some(name), Some(args)) = (
                                                                 function.get("name").and_then(|v| v.as_str()),
                                                                 function.get("arguments").and_then(|v| v.as_object()),
                                                             ) {
@@ -538,7 +534,6 @@ impl LlmGateway for OllamaGateway {
 
                                                                 accumulated_tool_calls.push(tool_call);
                                                             }
-                                                        }
                                                     }
                                                 }
                                             }
@@ -675,10 +670,10 @@ fn adapt_messages_to_ollama(messages: &[LlmMessage]) -> Result<Vec<Value>> {
                 "content": msg.content.as_deref().unwrap_or("")
             });
 
-            if msg.role == MessageRole::Assistant {
-                if let Some(reasoning) = &msg.reasoning_content {
-                    ollama_msg["thinking"] = serde_json::json!(reasoning);
-                }
+            if msg.role == MessageRole::Assistant
+                && let Some(reasoning) = &msg.reasoning_content
+            {
+                ollama_msg["thinking"] = serde_json::json!(reasoning);
             }
             // Add images for user messages - Ollama requires base64-encoded images
             if let Some(image_paths) = &msg.image_paths {
@@ -840,7 +835,8 @@ mod tests {
     #[test]
     fn test_ollama_config_default() {
         let _guard = ENV_MUTEX.lock().unwrap();
-        std::env::remove_var("OLLAMA_HOST");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OLLAMA_HOST") };
         let config = OllamaConfig::default();
         assert_eq!(config.host, "http://localhost:11434");
         assert!(config.timeout.is_none());
@@ -850,10 +846,12 @@ mod tests {
     #[test]
     fn test_ollama_config_from_env() {
         let _guard = ENV_MUTEX.lock().unwrap();
-        std::env::set_var("OLLAMA_HOST", "http://custom:8080");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("OLLAMA_HOST", "http://custom:8080") };
         let config = OllamaConfig::default();
         assert_eq!(config.host, "http://custom:8080");
-        std::env::remove_var("OLLAMA_HOST");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OLLAMA_HOST") };
     }
 
     #[test]
@@ -1892,9 +1890,11 @@ mod tests {
         }
 
         mock.assert();
-        assert!(chunks
-            .iter()
-            .any(|chunk| matches!(chunk, StreamChunk::Content(content) if content == "Final")));
+        assert!(
+            chunks
+                .iter()
+                .any(|chunk| matches!(chunk, StreamChunk::Content(content) if content == "Final"))
+        );
         assert!(!chunks.iter().any(|chunk| matches!(chunk, StreamChunk::Thinking(_))));
     }
 
@@ -1942,9 +1942,11 @@ mod tests {
             chunk,
             StreamChunk::Thinking(thinking) if thinking == "Internal reasoning..."
         )));
-        assert!(chunks
-            .iter()
-            .any(|chunk| matches!(chunk, StreamChunk::Content(content) if content == "Final")));
+        assert!(
+            chunks
+                .iter()
+                .any(|chunk| matches!(chunk, StreamChunk::Content(content) if content == "Final"))
+        );
         assert!(chunks.iter().any(
             |chunk| matches!(chunk, StreamChunk::Metrics(metrics) if metrics.eval_count == Some(2))
         ));

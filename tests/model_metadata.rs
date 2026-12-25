@@ -41,13 +41,13 @@ async fn section1_configured_authenticated_boundary() {
 use mojentic::{
     error::{MojenticError, Result},
     llm::{
+        LlmGatewayResponse, LlmMessage,
         gateway::{CompletionConfig, ModelContextWindow},
         gateways::{OllamaConfig, OllamaGateway},
         recovery::{RecoveryGateway, RecoveryPolicy},
-        LlmGatewayResponse, LlmMessage,
     },
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 fn contract() -> Value {
@@ -56,7 +56,7 @@ fn contract() -> Value {
 }
 fn gateway(provider: &str, host: &str, wrapped: bool) -> Arc<dyn LlmGateway> {
     macro_rules! wrap {
-        ($gateway:expr) => {{
+        ($gateway:expr_2021) => {{
             let inner = $gateway;
             if wrapped {
                 Arc::new(RecoveryGateway::new(inner, RecoveryPolicy::default()).expect("policy"))
@@ -85,8 +85,10 @@ fn gateway(provider: &str, host: &str, wrapped: bool) -> Arc<dyn LlmGateway> {
             })
             .with_transport(transport)
         }),
-        "openai" => wrap!(boundary::chat_completions_gateway("metadata-key", host)
-            .with_transport(boundary::transport_for(host))),
+        "openai" => wrap!(
+            boundary::chat_completions_gateway("metadata-key", host)
+                .with_transport(boundary::transport_for(host))
+        ),
         _ => panic!("unknown contract provider"),
     }
 }

@@ -3,10 +3,10 @@ use crate::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor};
 #[cfg(test)]
 use crate::test_boundary as boundary;
 use async_trait::async_trait;
-use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 const BASE_URL: &str = "https://lite.duckduckgo.com/lite/";
@@ -264,10 +264,12 @@ mod tests {
 
         assert_eq!(descriptor.r#type, "function");
         assert_eq!(descriptor.function.name, "web_search");
-        assert!(descriptor
-            .function
-            .description
-            .contains("Search the web for information using DuckDuckGo"));
+        assert!(
+            descriptor
+                .function
+                .description
+                .contains("Search the web for information using DuckDuckGo")
+        );
 
         let params = descriptor.function.parameters;
         assert_eq!(params["type"], "object");

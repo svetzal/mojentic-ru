@@ -1,7 +1,7 @@
 //! Base64 ↔ PCM16 audio codec helpers.
 
-use base64::engine::general_purpose;
 use base64::Engine;
+use base64::engine::general_purpose;
 
 /// Decode a base64 string into a `Vec<i16>` of little-endian PCM samples.
 pub fn decode_base64_pcm16(b64: &str) -> Result<Vec<i16>, base64::DecodeError> {

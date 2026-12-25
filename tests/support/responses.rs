@@ -8,7 +8,7 @@ use mojentic::llm::recovery::{RecoveryGateway, RecoveryPolicy};
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor, ToolRunCtx};
 use mojentic::llm::{LlmMessage, NativeItems};
 use mojentic::tracer::{EventStore, LlmCallTracerEvent, LlmResponseTracerEvent, TracerSystem};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

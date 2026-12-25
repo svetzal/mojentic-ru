@@ -14,7 +14,7 @@ use crate::llm::gateway::{
 };
 use crate::llm::gateways::openai::{add_response_format, openai_response_evidence};
 use crate::llm::gateways::openai_legacy_stream::{
-    legacy_body_stream, read_legacy_line, LegacyLine, OpenAiLegacyParser,
+    LegacyLine, OpenAiLegacyParser, legacy_body_stream, read_legacy_line,
 };
 use crate::llm::gateways::openai_messages_adapter::{
     adapt_messages_to_openai_with_reasoning, convert_tool_calls,
@@ -22,15 +22,15 @@ use crate::llm::gateways::openai_messages_adapter::{
 use crate::llm::gateways::openai_stream_events::OpenAiEventParser;
 use crate::llm::models::{LlmGatewayResponse, LlmMessage, ResponseEvidence};
 use crate::llm::stream_events::{
-    drive_event_stream, FrameParser, StreamEvent, StreamEventError, StreamEventStream,
+    FrameParser, StreamEvent, StreamEventError, StreamEventStream, drive_event_stream,
 };
-use crate::llm::stream_timing::{system_clock, StreamClock, StreamTiming};
+use crate::llm::stream_timing::{StreamClock, StreamTiming, system_clock};
 use crate::llm::tools::LlmTool;
 use crate::llm::transport::Client;
 use crate::llm::transport::RequestBuilder;
 use async_trait::async_trait;
 use futures::stream::Stream;
-use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::{Method, Response};
 use serde_json::Value;
 use std::pin::Pin;
@@ -269,10 +269,8 @@ impl OmlxGateway {
         if let Some(key) = self.config.api_key.as_ref().filter(|key| !key.trim().is_empty()) {
             request = request.bearer_auth(key);
         }
-        if !streaming {
-            if let Some(timeout) = self.config.timeout {
-                request = request.timeout(timeout);
-            }
+        if !streaming && let Some(timeout) = self.config.timeout {
+            request = request.timeout(timeout);
         }
         request
     }

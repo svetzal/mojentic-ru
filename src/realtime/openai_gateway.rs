@@ -42,7 +42,7 @@ impl RealtimeVoiceGateway for OpenAIRealtimeGateway {
         _config: &RealtimeVoiceConfig,
         correlation_id: Option<&str>,
     ) -> Result<Box<dyn RealtimeGatewaySession>, TransportError> {
-        use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+        use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
         let url =
             format!("{}?model={}", self.base_url, utf8_percent_encode(model, NON_ALPHANUMERIC));
 

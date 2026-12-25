@@ -64,9 +64,9 @@ impl Default for Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Result;
     use crate::agents::BaseAsyncAgent;
     use crate::event::Event;
-    use crate::Result;
     use async_trait::async_trait;
 
     #[derive(Debug)]

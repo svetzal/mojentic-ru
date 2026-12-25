@@ -1,3 +1,4 @@
+use mojentic::llm::tools::LlmTool;
 /// Example demonstrating file management tools.
 ///
 /// This example shows how to use the file_manager module with its various tools
@@ -6,7 +7,6 @@ use mojentic::llm::tools::file_manager::{
     CreateDirectoryTool, FilesystemGateway, FindFilesByGlobTool, FindFilesContainingTool,
     FindLinesMatchingTool, ListAllFilesTool, ListFilesTool, ReadFileTool, WriteFileTool,
 };
-use mojentic::llm::tools::LlmTool;
 use serde_json::json;
 use std::collections::HashMap;
 use tempfile::TempDir;

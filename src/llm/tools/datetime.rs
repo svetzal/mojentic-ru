@@ -63,11 +63,11 @@ pub(super) fn format(now: &ZonedDateTime, pattern: &str) -> Result<String> {
 mod tests {
     use super::*;
     use crate::llm::tools::{
-        current_datetime_tool::CurrentDatetimeTool, simple_date_tool::SimpleDateTool, LlmTool,
-        ToolRunCtx,
+        LlmTool, ToolRunCtx, current_datetime_tool::CurrentDatetimeTool,
+        simple_date_tool::SimpleDateTool,
     };
     use crate::tracer::{LlmCallTracerEvent, TracerEvent};
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use std::collections::HashMap;
 
     #[tokio::test]

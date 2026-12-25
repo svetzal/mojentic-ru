@@ -113,13 +113,13 @@ pub fn adapt_messages_to_openai_with_reasoning(
                         let mut content_parts = Vec::new();
 
                         // Add text content
-                        if let Some(ref text) = msg.content {
-                            if !text.is_empty() {
-                                content_parts.push(serde_json::json!({
-                                    "type": "text",
-                                    "text": text
-                                }));
-                            }
+                        if let Some(ref text) = msg.content
+                            && !text.is_empty()
+                        {
+                            content_parts.push(serde_json::json!({
+                                "type": "text",
+                                "text": text
+                            }));
                         }
 
                         // Add images
@@ -153,10 +153,8 @@ pub fn adapt_messages_to_openai_with_reasoning(
                     assistant_msg["content"] = serde_json::json!(content);
                 }
 
-                if native_reasoning {
-                    if let Some(reasoning) = &msg.reasoning_content {
-                        assistant_msg["reasoning_content"] = serde_json::json!(reasoning);
-                    }
+                if native_reasoning && let Some(reasoning) = &msg.reasoning_content {
+                    assistant_msg["reasoning_content"] = serde_json::json!(reasoning);
                 }
                 // Add tool calls if present
                 if let Some(ref tool_calls) = msg.tool_calls {
@@ -312,10 +310,12 @@ mod tests {
         assert_eq!(parts[0]["type"], "text");
         assert_eq!(parts[0]["text"], "Describe this image");
         assert_eq!(parts[1]["type"], "image_url");
-        assert!(parts[1]["image_url"]["url"]
-            .as_str()
-            .unwrap()
-            .starts_with("data:image/jpeg;base64,"));
+        assert!(
+            parts[1]["image_url"]["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/jpeg;base64,")
+        );
     }
 
     #[test]

@@ -18,7 +18,7 @@
 use async_trait::async_trait;
 use mojentic::prelude::*;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -159,10 +159,12 @@ async fn main() -> Result<()> {
         println!("Testing image analysis with model: qwen3-vl:30b");
         println!("Image path: {}", image_path.display());
 
-        let messages = vec![LlmMessage::user(
-            "What text is visible in this image? Please extract all readable text.",
-        )
-        .with_images(vec![image_path.to_string_lossy().to_string()])];
+        let messages = vec![
+            LlmMessage::user(
+                "What text is visible in this image? Please extract all readable text.",
+            )
+            .with_images(vec![image_path.to_string_lossy().to_string()]),
+        ];
 
         match vision_broker.generate(&messages, None, None, None).await {
             Ok(response) => print_result("Image analysis", Ok(response)),

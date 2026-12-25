@@ -11,6 +11,7 @@
 //! - AsyncDispatcher and Router for event coordination
 
 use async_trait::async_trait;
+use mojentic::Result;
 use mojentic::agents::BaseAsyncAgent;
 use mojentic::async_dispatcher::AsyncDispatcher;
 use mojentic::context::SharedWorkingMemory;
@@ -18,9 +19,8 @@ use mojentic::event::{Event, TerminateEvent};
 use mojentic::llm::gateways::OllamaGateway;
 use mojentic::llm::{LlmBroker, LlmMessage};
 use mojentic::router::Router;
-use mojentic::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;

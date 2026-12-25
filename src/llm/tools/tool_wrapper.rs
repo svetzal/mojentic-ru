@@ -3,7 +3,7 @@ use crate::llm::broker::LlmBroker;
 use crate::llm::models::{LlmMessage, MessageRole};
 use crate::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor};
 use async_trait::async_trait;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 

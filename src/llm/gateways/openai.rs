@@ -8,15 +8,15 @@ use crate::error::{MojenticError, Result};
 use crate::llm::gateway::{
     CompletionConfig, LlmGateway, ModelContextWindow, ReasoningEffort, ResponseFormat, StreamChunk,
 };
-use crate::llm::gateways::openai_legacy_stream::{legacy_body_stream, OpenAiLegacyParser};
+use crate::llm::gateways::openai_legacy_stream::{OpenAiLegacyParser, legacy_body_stream};
 use crate::llm::gateways::openai_messages_adapter::{adapt_messages_to_openai, convert_tool_calls};
 use crate::llm::gateways::openai_model_registry::get_model_registry;
 use crate::llm::gateways::openai_responses::{self, ResponseError};
-use crate::llm::gateways::openai_responses_stream::{responses_body_stream, ResponsesEventParser};
+use crate::llm::gateways::openai_responses_stream::{ResponsesEventParser, responses_body_stream};
 use crate::llm::gateways::openai_stream_events::OpenAiEventParser;
 use crate::llm::models::{LlmGatewayResponse, LlmMessage, ResponseEvidence};
-use crate::llm::stream_events::{drive_event_stream, StreamEventError, StreamEventStream};
-use crate::llm::stream_timing::{system_clock, StreamClock, StreamTiming};
+use crate::llm::stream_events::{StreamEventError, StreamEventStream, drive_event_stream};
+use crate::llm::stream_timing::{StreamClock, StreamTiming, system_clock};
 use crate::llm::tools::LlmTool;
 use crate::llm::transport::Client;
 #[cfg(test)]
@@ -767,8 +767,10 @@ mod tests {
     #[test]
     fn test_openai_config_default() {
         let _guard = ENV_MUTEX.lock().unwrap();
-        std::env::remove_var("OPENAI_API_KEY");
-        std::env::remove_var("OPENAI_API_ENDPOINT");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OPENAI_API_KEY") };
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OPENAI_API_ENDPOINT") };
         let config = OpenAIConfig::default();
         assert_eq!(config.api_key, "");
         assert_eq!(config.base_url, "https://api.openai.com/v1");
@@ -778,13 +780,17 @@ mod tests {
     #[test]
     fn test_openai_config_from_env() {
         let _guard = ENV_MUTEX.lock().unwrap();
-        std::env::set_var("OPENAI_API_KEY", "test-key");
-        std::env::set_var("OPENAI_API_ENDPOINT", "https://custom.openai.com");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("OPENAI_API_KEY", "test-key") };
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("OPENAI_API_ENDPOINT", "https://custom.openai.com") };
         let config = OpenAIConfig::default();
         assert_eq!(config.api_key, "test-key");
         assert_eq!(config.base_url, "https://custom.openai.com");
-        std::env::remove_var("OPENAI_API_KEY");
-        std::env::remove_var("OPENAI_API_ENDPOINT");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OPENAI_API_KEY") };
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("OPENAI_API_ENDPOINT") };
     }
 
     #[test]

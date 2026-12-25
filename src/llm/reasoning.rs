@@ -33,13 +33,13 @@ impl ReasoningProfile {
 
     /// Reject unsupported controls before HTTP instead of silently translating them.
     pub fn validate(&self, effort: Option<ReasoningEffort>, preserve_history: bool) -> Result<()> {
-        if let Some(effort) = effort {
-            if !self.supported_efforts.contains(&effort) {
-                return Err(MojenticError::ConfigError(format!(
-                    "reasoning effort {effort:?} is unsupported by profile {}; supported: {:?}",
-                    self.name, self.supported_efforts
-                )));
-            }
+        if let Some(effort) = effort
+            && !self.supported_efforts.contains(&effort)
+        {
+            return Err(MojenticError::ConfigError(format!(
+                "reasoning effort {effort:?} is unsupported by profile {}; supported: {:?}",
+                self.name, self.supported_efforts
+            )));
         }
         if preserve_history && !self.supports_reasoning_history {
             return Err(MojenticError::ConfigError(format!(

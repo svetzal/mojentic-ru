@@ -21,7 +21,7 @@ use mojentic::llm::gateway::{CompletionConfig, LlmGateway};
 use mojentic::llm::gateways::OmlxGateway;
 use mojentic::llm::tools::{FunctionDescriptor, LlmTool, ToolDescriptor};
 use mojentic::llm::{LlmBroker, LlmMessage};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 

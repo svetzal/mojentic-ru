@@ -4,9 +4,9 @@
 //! continuing until it succeeds, fails explicitly, or reaches the maximum number of iterations.
 
 use crate::error::Result;
+use crate::llm::LlmBroker;
 use crate::llm::chat_session::ChatSession;
 use crate::llm::tools::LlmTool;
-use crate::llm::LlmBroker;
 use tracing::{info, warn};
 
 /// An agent that iteratively attempts to solve a problem using available tools.
@@ -249,7 +249,7 @@ mod tests {
     use crate::llm::tools::{FunctionDescriptor, ToolDescriptor};
     use async_trait::async_trait;
     use futures::stream::{self, Stream};
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use std::collections::HashMap;
     use std::pin::Pin;
     use std::sync::{Arc, Mutex};

@@ -2,10 +2,10 @@
 use async_trait::async_trait;
 use futures::StreamExt;
 use mojentic::llm::{
+    LlmGateway, LlmMessage,
     gateway::{CompletionConfig, StreamChunk},
     gateways::OllamaGateway,
     transport::HttpTransport,
-    LlmGateway, LlmMessage,
 };
 use std::sync::{Arc, Mutex};
 

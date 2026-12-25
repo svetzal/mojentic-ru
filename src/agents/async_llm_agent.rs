@@ -4,10 +4,10 @@
 //! It supports system prompts (behaviour), structured output via response models,
 //! and tool calling.
 
+use crate::Result;
 use crate::agents::BaseAsyncAgent;
 use crate::event::Event;
 use crate::llm::{LlmBroker, LlmMessage, LlmTool};
-use crate::Result;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

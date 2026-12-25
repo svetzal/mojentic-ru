@@ -14,10 +14,10 @@ use mojentic::agents::simple_recursive_agent::{
     AnySolverEvent, GoalAchievedEvent, GoalFailedEvent, GoalSubmittedEvent,
     IterationCompletedEvent, SimpleRecursiveAgent,
 };
-use mojentic::llm::gateways::OllamaGateway;
-use mojentic::llm::tools::simple_date_tool::SimpleDateTool;
-use mojentic::llm::tools::LlmTool;
 use mojentic::llm::LlmBroker;
+use mojentic::llm::gateways::OllamaGateway;
+use mojentic::llm::tools::LlmTool;
+use mojentic::llm::tools::simple_date_tool::SimpleDateTool;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 

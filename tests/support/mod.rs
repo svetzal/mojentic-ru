@@ -5,8 +5,8 @@ use mojentic::llm::gateways::{OpenAIApi, OpenAIConfig, OpenAIGateway};
 use mojentic::llm::transport::HttpTransport;
 use serde_json::Value;
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     Arc, Mutex, OnceLock, Weak,
+    atomic::{AtomicUsize, Ordering},
 };
 
 type Registry = std::collections::HashMap<String, Weak<State>>;

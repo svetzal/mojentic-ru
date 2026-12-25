@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::ffi::OsStr;
-use std::path::{is_separator, Path, PathBuf};
+use std::path::{Path, PathBuf, is_separator};
 
 use glob::{Pattern, PatternError};
 
