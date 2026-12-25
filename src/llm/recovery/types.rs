@@ -217,11 +217,45 @@ impl Failure {
         self.cause = Some(Arc::from(cause));
         self
     }
-    pub(crate) fn with_cause(mut self, cause: impl Error + Send + Sync + 'static) -> Self {
+    /// Attaches a typed cause, replacing any earlier one.
+    ///
+    /// The cause stays out of `Debug` and serialized output. Read it with
+    /// [`Failure::inspect_cause`].
+    #[must_use]
+    pub fn with_cause(mut self, cause: impl Error + Send + Sync + 'static) -> Self {
         self.cause = Some(Arc::new(cause));
         self
     }
-    pub(crate) fn new(provider: Provider, operation: Operation, category: Category) -> Self {
+    /// Creates a failure in memory, without a gateway, a request or any I/O.
+    ///
+    /// Use it to test how an application handles a [`RecoveryError`]. The failure starts
+    /// as not eligible for retry with [`Reason::Permanent`], acceptance unknown and no
+    /// cause. Set the public fields to describe another failure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mojentic::llm::recovery::{
+    ///     Category, CompletionDecodeError, Failure, Operation, Outcome, Provider, RecoveryError,
+    /// };
+    ///
+    /// let failure = Failure::new(Provider::Ollama, Operation::Streaming, Category::Protocol)
+    ///     .with_cause(CompletionDecodeError::Length);
+    /// let error = RecoveryError {
+    ///     stream_metrics: None,
+    ///     outcome: Outcome::Interrupted,
+    ///     failure: Box::new(failure),
+    ///     history: vec![],
+    /// };
+    ///
+    /// let cause = error.failure.inspect_cause().expect("cause");
+    /// assert_eq!(
+    ///     cause.downcast_ref::<CompletionDecodeError>(),
+    ///     Some(&CompletionDecodeError::Length)
+    /// );
+    /// ```
+    #[must_use]
+    pub fn new(provider: Provider, operation: Operation, category: Category) -> Self {
         Self {
             provider,
             operation,

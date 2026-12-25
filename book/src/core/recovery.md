@@ -321,3 +321,36 @@ Final client stream measurements are available through `RecoveryReport.stream_me
 and `RecoveryError.stream_metrics`. They span admitted retries, preserve the first
 semantic token and retain duration on failure. Raw provider telemetry is unchanged;
 see [client timing](streaming.md#client-timing) for the event and compatibility APIs.
+
+## Test your error handling without a gateway
+
+Build a typed failure in memory to test what your application does with it.
+`Failure::new` and `Failure::with_cause` start no request, open no connection and read
+no proxy settings or certificates.
+
+```rust
+# extern crate mojentic;
+use mojentic::llm::recovery::{
+    Category, CompletionDecodeError, Failure, Operation, Outcome, Provider, RecoveryError,
+};
+
+# fn main() {
+let failure = Failure::new(Provider::Omlx, Operation::Streaming, Category::Protocol)
+    .with_cause(CompletionDecodeError::Length);
+let error = RecoveryError {
+    stream_metrics: None,
+    outcome: Outcome::Interrupted,
+    failure: Box::new(failure),
+    history: vec![],
+};
+# assert!(error.failure.inspect_cause().is_some());
+# }
+```
+
+A new failure is not eligible for retry, has reason `Permanent` and has unknown acceptance.
+Set its public fields to describe another failure. The cause stays out of `Debug` and
+serialized output, as it does for a failure from a gateway.
+
+`recovery-error-construction-v1` in
+`tests/contracts/recovery_error_construction_v1.json` holds the cases that this crate and
+its callers run: `cargo test --all-features --test recovery_error_construction`.

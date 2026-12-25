@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Failure::new` and `Failure::with_cause` are public. An application can build a
+  `RecoveryError` with its typed cause in memory to test how it handles one. Before, it had to
+  run a `RecoveryGateway`, which reads proxy settings and system certificates. The behavior
+  of the gateway does not change.
+
 ### Changed
 
 - Building the crate requires Rust 1.101, the current stable version, and `Cargo.toml` says so
