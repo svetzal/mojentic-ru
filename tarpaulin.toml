@@ -12,6 +12,10 @@ output-dir = "coverage"
 timeout = "300s"
 # Skip cleaning before each run to reuse compiled artifacts from prior cargo test/clippy runs
 skip-clean = true
+# Use LLVM instrumentation, not the Linux default (ptrace). Ptrace stops at a
+# breakpoint for each line, so the full suite took over 16 minutes and passed the
+# 20-minute limit of the coverage gate on a busy machine. LLVM took 5 to 7.
+engine = "Llvm"
 
 # Note: Module re-export files (mod.rs, lib.rs with only pub mod/pub use)
 # are automatically excluded by tarpaulin as they contain no executable code.
